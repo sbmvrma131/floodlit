@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const C = h => new THREE.Color(h);
@@ -36,7 +37,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 900);
-  const U = { t: { value: 0 }, night: { value: 0 }, hype: { value: 0.12 } };
+  const U = { gust: { value: new THREE.Vector4(0, 0, 1, 0) }, t: { value: 0 }, night: { value: 0 }, hype: { value: 0.12 } };
 
   /* ---------- sky ---------- */
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 24), new THREE.ShaderMaterial({
@@ -69,15 +70,17 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   Object.assign(flood.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12, near: 5, far: 45 });
   scene.add(flood, flood.target);
   const fill = new THREE.DirectionalLight(0xcfe4ff, 0); fill.position.set(18, 9, -6); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffe2c4, 1.5); rim.position.set(9, 7, -16); scene.add(rim);
   const blast = new THREE.PointLight(0xff6a30, 0, 14, 1.6); scene.add(blast);
 
   /* ---------- pitch ---------- */
-  const turf = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#2f7d3b'; g.fillRect(0, 0, w, h / 2); g.fillStyle = '#276d33'; g.fillRect(0, h / 2, w, h / 2);
-    for (let i = 0; i < 26000; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(12,50,20,.22)' : 'rgba(130,205,100,.13)'; g.fillRect(Math.random() * w, Math.random() * h, 1.2, 3.5); }
+  const turf = canvasTex(1024, 1024, (g, w, h) => { // two mown stripes, clumps and single blades
+    g.fillStyle = '#48713a'; g.fillRect(0, 0, w, h / 2); g.fillStyle = '#3a6130'; g.fillRect(0, h / 2, w, h / 2);
+    for (let i = 0; i < 900; i++) { const x = Math.random() * w, y = Math.random() * h, q = 12 + Math.random() * 46; for (const dx of [-w, 0, w]) { const c = g.createRadialGradient(x + dx, y, 0, x + dx, y, q); const a = Math.random() < .5 ? '30,48,18' : '118,128,62'; c.addColorStop(0, `rgba(${a},.10)`); c.addColorStop(1, `rgba(${a},0)`); g.fillStyle = c; g.fillRect(x + dx - q, y - q, q * 2, q * 2); } }
+    for (let i = 0; i < 90000; i++) { const v = Math.random(); g.fillStyle = v < .5 ? 'rgba(16,30,10,.30)' : v < .93 ? 'rgba(128,156,84,.20)' : 'rgba(178,168,104,.28)'; g.fillRect(Math.random() * w, Math.random() * h, 1.3, 3 + Math.random() * 4); }
   }, true);
   turf.repeat.set(16, 12); turf.offset.set(0, .22);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 132), new THREE.MeshStandardMaterial({ map: turf, roughness: .95 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 132), new THREE.MeshStandardMaterial({ map: turf, bumpMap: turf, bumpScale: 2.2, roughness: .96 }));
   ground.rotation.x = -Math.PI / 2; ground.position.z = 41; ground.receiveShadow = true; scene.add(ground);
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f8f2, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2 });
   const line = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), white); m.rotation.x = -Math.PI / 2; m.position.set(x, .012, z); m.receiveShadow = true; scene.add(m); };
@@ -90,15 +93,15 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
 
   // grass blades near the spot, swaying in the vertex shader
   const bladeG = new THREE.BufferGeometry();
-  bladeG.setAttribute('position', new THREE.Float32BufferAttribute([-.011, 0, 0, .011, 0, 0, .003, .075, 0], 3));
-  const GR = 9000, gOff = new Float32Array(GR * 4);
+  bladeG.setAttribute('position', new THREE.Float32BufferAttribute([-.0065, 0, 0, .0065, 0, 0, .002, .06, 0], 3));
+  const GR = 34000, gOff = new Float32Array(GR * 4);
   for (let i = 0; i < GR; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 6.2; gOff.set([Math.cos(a) * r, .6 + Math.random() * .8, Math.sin(a) * r + 1.6, Math.random() * 6.28], i * 4); }
   const blades = new THREE.InstancedBufferGeometry(); blades.setAttribute('position', bladeG.attributes.position); blades.setAttribute('o', new THREE.InstancedBufferAttribute(gOff, 4)); blades.instanceCount = GR;
   const grass = new THREE.Mesh(blades, new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: U,
-    vertexShader: `attribute vec4 o;uniform float t;varying float k;varying float st;void main(){float c=cos(o.w),s=sin(o.w);vec3 p=position;p.y*=o.y;
-      p=vec3(p.x*c,p.y,p.x*s);k=position.y/.075;p.x+=k*k*(.018*sin(t*1.7+o.x*2.+o.z)+.02*sin(o.w*3.));st=step(.5,fract((o.z+3.03)/11.));gl_Position=projectionMatrix*modelViewMatrix*vec4(p+vec3(o.x,0.,o.z),1.);}`,
-    fragmentShader: `uniform float night;varying float k;varying float st;void main(){vec3 a=mix(vec3(.018,.07,.025),vec3(.11,.27,.07),k)*mix(.9,1.05,st);gl_FragColor=vec4(a*mix(vec3(2.6,1.35,.8),vec3(.9,1.02,1.),night),1.);}`,
+    vertexShader: `attribute vec4 o;uniform float t;uniform vec4 gust;varying float k;varying float hu;varying float st;void main(){float c=cos(o.w),s=sin(o.w);vec3 p=position;p.y*=o.y;
+      p=vec3(p.x*c,p.y,p.x*s);k=position.y/.06;p.x+=k*k*(.018*sin(t*1.7+o.x*2.+o.z)+.02*sin(o.w*3.));vec2 aw=o.xz-gust.xy;float gd=length(aw);float gf=gust.w*exp(-gd*gd/(gust.z*gust.z))*k;p.xz+=aw/max(gd,.05)*gf*.075;p.y*=1.-min(.8,gf*.75);p.x+=gf*.02*sin(t*60.+o.w*9.);hu=fract(o.w*7.3);st=step(.5,fract((o.z+3.03)/11.));gl_Position=projectionMatrix*modelViewMatrix*vec4(p+vec3(o.x,0.,o.z),1.);}`,
+    fragmentShader: `uniform float night;varying float k;varying float st;varying float hu;void main(){vec3 a=mix(vec3(.020,.045,.014),mix(vec3(.10,.19,.055),vec3(.20,.23,.09),hu*hu),k)*mix(.88,1.08,st);gl_FragColor=vec4(a*mix(vec3(2.6,1.35,.8),vec3(.9,1.02,1.),night),1.);}`,
   }));
   grass.frustumCulled = false; scene.add(grass);
 
@@ -149,28 +152,26 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   };
   stand(0, -20.5, 78, 0, false); stand(-43, 38, 108, Math.PI / 2); stand(43, 38, 108, -Math.PI / 2); stand(0, 103, 78, Math.PI);
   for (let i = seats.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[seats[i], seats[j]] = [seats[j], seats[i]]; }
-  const manG = new THREE.InstancedBufferGeometry();
-  { // a body and a head in one geometry; h = 1 marks the head
-    const body = new THREE.CylinderGeometry(.15, .2, .62, 5, 1).toNonIndexed(), head = new THREE.IcosahedronGeometry(.135, 0).toNonIndexed ? new THREE.IcosahedronGeometry(.135, 0) : null;
-    const hp = head.index ? head.toNonIndexed() : head; body.translate(0, .3, 0); hp.translate(0, .76, 0);
-    const n1 = body.attributes.position.count, n2 = hp.attributes.position.count, p = new Float32Array((n1 + n2) * 3), n = new Float32Array((n1 + n2) * 3), h = new Float32Array(n1 + n2);
-    p.set(body.attributes.position.array); p.set(hp.attributes.position.array, n1 * 3); n.set(body.attributes.normal.array); n.set(hp.attributes.normal.array, n1 * 3); h.fill(1, n1);
-    manG.setAttribute('position', new THREE.BufferAttribute(p, 3)); manG.setAttribute('normal', new THREE.BufferAttribute(n, 3)); manG.setAttribute('h', new THREE.BufferAttribute(h, 1));
-    const o = new Float32Array(seats.length * 4), k = new Float32Array(seats.length * 3), kits = ['#ff5436', '#ff5436', '#f4f1ea', '#e23f27', '#17363f', '#f4f1ea', '#ffc94d', '#1f6f78', '#2b2f3a'].map(C);
-    seats.forEach((s, i) => { o.set([s[0], s[1], s[2], Math.random()], i * 4); const c = kits[Math.random() * kits.length | 0]; k.set([c.r, c.g, c.b], i * 3); });
-    manG.setAttribute('o', new THREE.InstancedBufferAttribute(o, 4)); manG.setAttribute('k', new THREE.InstancedBufferAttribute(k, 3)); manG.instanceCount = seats.length;
-  }
+  // Twelve real-looking fans in two poses, one row of the picture each: hands together, and arms up.
+  const fans = new THREE.TextureLoader().load(new URL('./models/crowd.webp', import.meta.url).href); fans.colorSpace = THREE.NoColorSpace; fans.anisotropy = 4;
+  const manG = new THREE.InstancedBufferGeometry(); manG.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, 0, .5, 0, 0, .5, 1, 0, -.5, 1, 0], 3)); manG.setIndex([0, 1, 2, 0, 2, 3]);
+  { const o = new Float32Array(seats.length * 4), k = new Float32Array(seats.length); seats.forEach((s, i) => { o.set([s[0], s[1] - .1, s[2], Math.random()], i * 4); k[i] = Math.random(); });
+    manG.setAttribute('o', new THREE.InstancedBufferAttribute(o, 4)); manG.setAttribute('k', new THREE.InstancedBufferAttribute(k, 1)); manG.instanceCount = seats.length; }
   const crowd = new THREE.Mesh(manG, new THREE.ShaderMaterial({
-    uniforms: { ...U, fogC: { value: C('#000') } },
-    vertexShader: `attribute vec4 o;attribute vec3 k;attribute float h;uniform float t,hype,night;varying vec3 c;varying float fd;varying float fl;
-      void main(){vec3 p=position;float r=o.w;float up=max(0.,sin(t*(5.+r*3.)+r*40.));float go=smoothstep(r*.8,r*.8+.25,hype);
-      p.y+=up*go*.42+sin(t*1.6+r*30.)*.02;p.x+=sin(t*1.1+r*50.)*.05;vec3 w=p+o.xyz;
-      vec3 skin=mix(vec3(.78,.5,.34),vec3(.2,.1,.06),fract(r*7.3));vec3 b=mix(k,skin,h);
-      float l=.42+.4*max(0.,normal.y)+.35*max(0.,dot(normal,normalize(vec3(-o.x,8.,-o.z))));
-      vec3 lit=mix(vec3(.72,.42,.36),vec3(.62,.72,.82),night);c=b*l*lit*(1.-.35*smoothstep(3.,12.,o.y));
-      float tw=floor(t*7.+r*90.);fl=step(1.-.006*hype-.0006,fract(sin(tw*12.9+r*781.)*4375.))*h;
+    side: THREE.DoubleSide, uniforms: { ...U, map: { value: fans }, fogC: { value: C('#000') } },
+    vertexShader: `attribute vec4 o;attribute float k;uniform float t,hype,night;varying vec2 u;varying vec2 cell;varying float fd,fl,tint,li;varying vec3 lc;
+      void main(){float r=o.w;float beat=sin(t*(4.+r*2.5)+r*40.);float go=smoothstep(r*.8,r*.8+.25,hype);float up=max(0.,beat);
+      vec3 w=o.xyz;vec2 side=normalize(vec2(cameraPosition.z-w.z,-(cameraPosition.x-w.x)));float sz=.94+.12*fract(k*31.);
+      float x=position.x*1.15*sz*(fract(k*57.)<.5?-1.:1.);w.xz+=side*x;w.y+=position.y*2.3*sz-.05+up*go*.34+sin(t*1.6+r*30.)*.015;w.x+=sin(t*1.1+r*50.)*.03;
+      float who=floor(k*12.),pose=go>.5&&beat>-.55?1.:step(.93,fract(r*13.+floor(t*.25+r*7.)*.37));
+      u=vec2((who+position.x+.5)/12.,(1.-pose)*.5+position.y*.5);cell=vec2(position.x,position.y);tint=step(.52,fract(k*91.));
+      li=.55+.3*fract(k*17.);li*=1.-.35*smoothstep(3.,12.,o.y);lc=mix(vec3(1.02,.66,.54),vec3(.86,.94,1.05),night);
+      float tw=floor(t*7.+r*90.);fl=step(1.-.006*hype-.0006,fract(sin(tw*12.9+r*781.)*4375.));
       vec4 mv=viewMatrix*vec4(w,1.);fd=-mv.z;gl_Position=projectionMatrix*mv;}`,
-    fragmentShader: `uniform vec3 fogC;varying vec3 c;varying float fd;varying float fl;void main(){gl_FragColor=vec4(mix(c,fogC,smoothstep(45.,210.,fd)*.8)+fl*vec3(3.),1.);}`,
+    fragmentShader: `uniform sampler2D map;uniform vec3 fogC;varying vec2 u;varying vec2 cell;varying float fd,fl,tint,li;varying vec3 lc;
+      void main(){vec4 c=texture2D(map,u);if(c.a<.4)discard;vec3 a=c.rgb/max(c.a,.6);a*=a;float shirt=tint*smoothstep(.36,.40,cell.y)*(1.-smoothstep(.64,.665,cell.y))*(1.-smoothstep(.13,.16,abs(cell.x)));
+      float l=dot(a,vec3(.3,.6,.1));a=mix(a,vec3(1.,.13,.06)*(.12+l*1.1),shirt*.85);a*=li*lc*mix(.45,1.,smoothstep(.2,.62,cell.y));
+      float f=fl*(1.-smoothstep(.0,.05,length(vec2(cell.x,(cell.y-.62)*2.))));gl_FragColor=vec4(mix(a,fogC,smoothstep(45.,210.,fd)*.8)+f*vec3(6.),1.);}`,
   }));
   crowd.frustumCulled = false; scene.add(crowd);
 
@@ -253,6 +254,44 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   }
   const hero = figure({ shirt: 0xff5436, trim: 0xffffff, shorts: 0x10252c, sock: 0xff5436, skin: 0x9c5f3c, hair: 0x15100e, num: '7' });
   const keep = figure({ shirt: 0x19b3a6, trim: 0x0c3f45, shorts: 0x0c3f45, sock: 0x19b3a6, skin: 0xd9a07a, hair: 0x4a2b18, gloves: 0xfff27a });
+  // The players people see are rigged human models (Microsoft Rocketbox, MIT licence, see models/LICENSE.txt).
+  // The simple figures above stay as invisible puppets: every frame the real skeleton copies their joints.
+  const texL = new THREE.TextureLoader(), here = f => new URL('./models/' + f, import.meta.url).href;
+  const tex = async (f, colour) => { const t = await texL.loadAsync(here(f)); t.flipY = false; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const people = [];
+  async function human(fig, name, hair) {
+    const [g, body, bodyN, head, headN, hairT] = await Promise.all([new GLTFLoader().loadAsync(here(name + '.glb')), tex(name + '-body.webp', 1), tex(name + '-body-n.webp'), tex(name + '-head.webp', 1), tex(name + '-head-n.webp'), hair ? tex(name + '-hair.webp', 1) : null]);
+    const M = {
+      body: new THREE.MeshStandardMaterial({ map: body, normalMap: bodyN, roughness: .78 }), head: new THREE.MeshStandardMaterial({ map: head, normalMap: headN, roughness: .62 }),
+      opacity: hairT && new THREE.MeshStandardMaterial({ map: hairT, alphaTest: .35, side: THREE.DoubleSide, roughness: .9 }),
+    };
+    const root = g.scene; root.rotation.y = Math.PI; root.scale.setScalar(1.07); root.updateMatrixWorld(true);
+    root.traverse(o => { if (o.isMesh) { o.material = M[/head/.test(o.material.name) ? 'head' : /opacity/.test(o.material.name) ? 'opacity' : 'body']; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+    const B = {}; root.traverse(o => { if (o.isBone) B[o.name.replace(/^Bip01_?/, '').replace(/_/g, '')] = o; });
+    const wp = o => o.getWorldPosition(V(0, 0, 0)), wq = o => o.getWorldQuaternion(new THREE.Quaternion()), down = V(0, -1, 0);
+    const list = [], add = (n, src, src2, k, al) => { const b = B[n]; if (!b) return; list.push({ b, src, src2, k, rest: al ? al.clone().multiply(wq(b)) : wq(b), q: new THREE.Quaternion() }); };
+    const toDown = (a, b) => new THREE.Quaternion().setFromUnitVectors(wp(B[b]).sub(wp(B[a])).normalize(), down);
+    add('Pelvis', fig.body); add('Spine', fig.body, fig.chest, .3); add('Spine1', fig.body, fig.chest, .65); add('Spine2', fig.chest); add('Neck', fig.chest, fig.head, .4); add('Head', fig.head);
+    for (const [s, J] of [['L', fig.L], ['R', fig.R]]) {
+      const ua = toDown(s + 'UpperArm', s + 'Forearm'), fa = toDown(s + 'Forearm', s + 'Hand'), th = toDown(s + 'Thigh', s + 'Calf'), ca = toDown(s + 'Calf', s + 'Foot');
+      add(s + 'Clavicle', fig.chest, J.arm, .16); add(s + 'UpperArm', J.arm, null, 0, ua); add(s + 'Forearm', J.el, null, 0, fa); add(s + 'Hand', J.el, null, 0, fa);
+      add(s + 'Thigh', J.leg, null, 0, th); add(s + 'Calf', J.kn, null, 0, ca); add(s + 'Foot', J.kn); list[list.length - 1].toe = J;
+    }
+    const byBone = new Map(list.map(o => [o.b, o])), pel = B.Pelvis, hold = pel.parent, holdQ = wq(hold), q = new THREE.Quaternion(), e = new THREE.Euler(), v = V(0, 0, 0);
+    // fingers relax a little instead of staying flat
+    root.traverse(o => { if (o.isBone && /Finger[1-4]/.test(o.name)) o.rotateZ(name === 'keeper' ? -.12 : -.35); });
+    fig.root.traverse(o => { if (o.isMesh) o.visible = false; }); scene.add(root);
+    people.push(() => {
+      fig.root.updateMatrixWorld(true); root.visible = fig.root.visible;
+      for (const o of list) {
+        o.src.getWorldQuaternion(o.q); if (o.src2) o.q.slerp(o.src2.getWorldQuaternion(q), o.k);
+        if (o.toe) { o.toe.kn.localToWorld(v.set(0, -.42, 0)); o.q.multiply(q.setFromEuler(e.set(-.75 * clamp((v.y - .12) / .4), 0, 0))); } // toes point when the boot leaves the ground
+        o.q.multiply(o.rest); const up = byBone.get(o.b.parent); o.b.quaternion.copy((up ? q.copy(up.q) : q.copy(holdQ)).invert().multiply(o.q));
+      }
+      pel.position.copy(hold.worldToLocal(fig.body.getWorldPosition(v)));
+    });
+  }
+  const ready = Promise.all([human(hero, 'striker', true), human(keep, 'keeper')]).catch(e => { console.warn('Player models did not load, using the simple ones:', e); });
   // pose: [left thigh, left knee, right thigh, right knee, left arm, left elbow, right arm, right elbow, arm spread, chest lean]
   const pose = (f, [lt, lk, rt, rk, la, le, ra, re, sp, ch]) => {
     f.L.leg.rotation.x = lt; f.L.kn.rotation.x = -lk; f.R.leg.rotation.x = rt; f.R.kn.rotation.x = -rk;
@@ -299,6 +338,42 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   conf.frustumCulled = false; scene.add(conf);
   const pop = n => { let k = 0; for (const c of cs) { if (k >= n) break; if (c.on) continue; k++; const s = k % 2 ? -1 : 1; c.on = true; c.p.set(s * (5 + Math.random()), .3, GOAL_Z - .5); c.v.set(-s * (1 + Math.random() * 6), 7 + Math.random() * 7, 1 + Math.random() * 8); } };
 
+  /* ---------- kung-fu effects: comet, sonic rings, flying turf ---------- */
+  const CU = { t: U.t, pow: { value: 0 }, len: { value: 1 }, a: { value: C('#ff3a10') }, b: { value: C('#ffd070') } };
+  const cometG = new THREE.SphereGeometry(1, 40, 28);
+  const comet = new THREE.Mesh(cometG, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: CU,
+    vertexShader: `uniform float t,len;varying vec3 v;varying float e;float h(vec3 p){return fract(sin(dot(p,vec3(17.1,61.7,93.3)))*4375.5);}
+      float n(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
+      void main(){vec3 p=position;float b=max(0.,p.z);v=p;float w=n(vec3(p.xy*2.2,p.z*3.-t*9.))-.5;p.xy*=1.+w*(.25+b*.9);p.xy*=1.-b*b*.55;p.z=p.z<0.?p.z:p.z*len;p.xy+=vec2(sin(t*21.+b*6.),cos(t*17.+b*5.))*b*.16;
+      vec4 m=modelViewMatrix*vec4(p,1.);vec3 nn=normalize(normalMatrix*normal);e=abs(dot(nn,normalize(-m.xyz)));gl_Position=projectionMatrix*m;}`,
+    fragmentShader: `uniform float t,pow;uniform vec3 a,b;varying vec3 v;varying float e;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
+      float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+      void main(){float g=atan(v.y,v.x);float z=v.z;vec2 q=vec2(g*1.6+sin(z*4.),z*2.4-t*7.);float f=n(q)*.55+n(q*2.3+3.)*.3+n(q*5.1)*.15;
+      float body=smoothstep(.95,-.15,z);float k=smoothstep(1.02-body*.85,1.08-body*.3,f+body*.32)*(.25+.75*e);vec3 c=mix(a*.7,b,smoothstep(.62,1.12,k*body+f*.35));gl_FragColor=vec4(c*(.45+k*.4),k*pow*(.25+.55*body));}`,
+  }));
+  comet.frustumCulled = false; comet.visible = false; scene.add(comet);
+  const lastBall = V(0, 0, 0), vel = V(0, 0, -1), back = V(0, 0, 1); let power = 0; // power 0 to 1 drives everything in this section
+  const rings = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: C('#fff') }, o: { value: 0 } }, vertexShader: 'varying float r;void main(){r=(length(position.xy)-.8)/.2;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 c;uniform float o;varying float r;void main(){gl_FragColor=vec4(c,o*r*r*(1.-smoothstep(.9,1.,r)));}' })); m.visible = false; m.frustumCulled = false; scene.add(m); return { m, k: 9, d: 1, r: 1, a: 1 }; });
+  let ringN = 0; const ring = (at, dir, { r = 1, d = .4, c = '#ffffff', a = .8 } = {}) => { const o = rings[ringN++ % rings.length]; o.m.position.copy(at); o.m.quaternion.setFromUnitVectors(V(0, 0, 1), dir.clone().normalize()); Object.assign(o, { k: 0, d, r, a }); o.m.material.uniforms.c.value.set(c); o.m.visible = true; };
+  const TNUM = 260, clodM = new THREE.MeshStandardMaterial({ roughness: 1 }), clods = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.03, 1).scale(1.5, .6, 1), clodM, TNUM), cl = []; clods.castShadow = true; clods.frustumCulled = false; scene.add(clods);
+  { const p = clods.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const h = Math.sin(p.getX(i) * 311 + p.getY(i) * 517 + p.getZ(i) * 733) * .28 + 1; p.setXYZ(i, p.getX(i) * h, p.getY(i) * h, p.getZ(i) * h); } clods.geometry.computeVertexNormals(); }
+  for (let i = 0; i < TNUM; i++) { cl.push({ p: V(0, -9, 0), v: V(0, 0, 0), r: Math.random() * 6, w: 0, s: 1, on: 0 }); clods.setColorAt(i, C(['#3b2a18', '#4a351f', '#3f6a2c', '#2f5223', '#5a4228'][i % 5])); }
+  let clodN = 0; const dig = (at, n, dir, sp = 3) => { for (let i = 0; i < n; i++) { const c = cl[clodN++ % TNUM]; c.p.set(at.x + (Math.random() - .5) * .25, .03, at.z + (Math.random() - .5) * .25); c.v.set((Math.random() - .5) * sp, sp * (.5 + Math.random() * .9), (Math.random() - .5) * sp).addScaledVector(dir, sp * .45 * Math.random()); c.w = 6 + Math.random() * 14; c.s = .35 + Math.random() ** 2 * 1.5; c.on = 3; } };
+  const furrowT = canvasTex(64, 256, (g, w, h) => { for (let i = 0; i < 1500; i++) { const y = Math.random() * h, x = w / 2 + (Math.random() + Math.random() + Math.random() - 1.5) * w * .36; g.fillStyle = ['rgba(38,25,14,.5)', 'rgba(58,40,22,.45)', 'rgba(20,14,8,.45)'][i % 3]; g.fillRect(x, y, 2 + Math.random() * 6, 3 + Math.random() * 11); } });
+  const furrow = new THREE.Mesh(new THREE.PlaneGeometry(.42, 1).translate(0, .5, 0), new THREE.MeshStandardMaterial({ map: furrowT, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 })); furrow.position.y = .014; furrow.visible = false; scene.add(furrow);
+  const plough = (a, b, k) => { furrow.visible = true; furrow.position.set(a.x, .014, a.z); furrow.rotation.set(-Math.PI / 2, 0, Math.atan2(-(b.x - a.x), -(b.z - a.z))); furrow.scale.y = Math.max(.01, Math.hypot(b.x - a.x, b.z - a.z) * k); };
+  const blaze = (p, [a, b] = ['#ff3a10', '#ffd070'], len = 7) => { power = p; CU.pow.value = p; CU.a.value.set(a); CU.b.value.set(b); CU.len.value = len; };
+  const quench = () => { power = 0; CU.pow.value = 0; comet.visible = false; };
+  const moveEffects = dt => {
+    tmpV.subVectors(ball.position, lastBall); const L2 = tmpV.length(); if (L2 > .001 && L2 < 3) vel.lerp(tmpV.divideScalar(L2), .5).normalize(); lastBall.copy(ball.position);
+    comet.visible = CU.pow.value > .01; if (comet.visible) { comet.position.copy(ball.position); comet.quaternion.setFromUnitVectors(back, tmpV.copy(vel).negate()); comet.scale.setScalar(R * (1.35 + power * .75)); }
+    for (const o of rings) { if (o.k > 1) { o.m.visible = false; continue; } o.k += dt / o.d; const e = 1 - (1 - clamp(o.k)) ** 3; o.m.scale.setScalar(.15 + o.r * e); o.m.material.uniforms.o.value = o.a * (1 - clamp(o.k)); }
+    cl.forEach((c, i) => { if (c.on > 0) { c.on -= dt; c.v.y -= 11 * dt; c.p.addScaledVector(c.v, dt); c.r += c.w * dt; if (c.p.y < .025) { c.p.y = .025; c.v.multiplyScalar(.35); c.v.y = Math.abs(c.v.y) * .5; c.w *= .4; } } M4.compose(c.p, Q.setFromEuler(E.set(c.r, c.r * .6, c.r * 1.3)), S1.setScalar(c.s * (c.on > 0 || c.p.y > -1 ? 1 : 0))); clods.setMatrixAt(i, M4); }); S1.setScalar(1); clods.instanceMatrix.needsUpdate = true;
+    const G = U.gust.value; G.w *= Math.exp(-dt * 3); if (power > .2 && mode === 'shot') { G.x = ball.position.x; G.y = ball.position.z; G.z = 1.1 + power; G.w = power * 1.5 * clamp(1.6 - ball.position.y * .3); }
+  };
+  const tmpV = V(0, 0, 0), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S1 = V(1, 1, 1);
+
   /* ---------- post ---------- */
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 2 }));
   composer.addPass(new RenderPass(scene, camera));
@@ -341,7 +416,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
 
   /* ---------- poses that loop ---------- */
   let mode = 'home', keeperIdle = true;
-  const place = () => { hero.root.position.set(-1.15, 0, 1.35); hero.root.rotation.set(0, -.35, 0); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .92; pose(hero, P.stand); ball.position.copy(SPOT); ball.rotation.set(.4, .3, 0); keep.root.position.set(0, 0, GOAL_Z + .35); keep.root.rotation.set(0, Math.PI, 0); keep.body.rotation.set(0, 0, 0); keep.body.position.y = .92; keeperIdle = true; ball.material.emissiveIntensity = 0; fireball.material.opacity = 0; tU.a.value = 0; trailP.forEach(p => p.copy(ball.position)); };
+  const place = () => { hero.root.position.set(-1.15, 0, 1.35); hero.root.rotation.set(0, -.35, 0); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .92; pose(hero, P.stand); ball.position.copy(SPOT); ball.rotation.set(.4, .3, 0); keep.root.position.set(0, 0, GOAL_Z + .35); keep.root.rotation.set(0, Math.PI, 0); keep.body.rotation.set(0, 0, 0); keep.body.position.y = .92; keeperIdle = true; quench(); furrow.visible = false; cl.forEach(c => { c.on = 0; c.p.y = -9; }); keepTurn++; keep.root.position.y = 0; ball.material.emissiveIntensity = 0; fireball.material.opacity = 0; tU.a.value = 0; trailP.forEach(p => p.copy(ball.position)); };
   const idle = () => {
     if (keeperIdle) { const b = Math.sin(T * 3.1); pose(keep, P.ready); keep.body.position.y = .8 + b * .035; keep.root.position.x = Math.sin(T * .9) * .32; keep.L.arm.rotation.z = -.75 - b * .12; keep.R.arm.rotation.z = .75 + b * .12; }
     if (mode === 'home') {
@@ -365,9 +440,12 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     await tw(.13, k => pose(hero, mix(P.stand, P.back, k)), ease.out);
   };
   const follow = () => { tw(.16, k => pose(hero, mix(P.strike, P.through, k)), ease.out).then(() => tw(.5, k => pose(hero, mix(P.through, P.stand, k)), ease.io)); };
+  let keepTurn = 0;
   const dive = (dir, y, dur, reach = 1) => { // dir +1 = towards +x
-    keeperIdle = false; const x0 = keep.root.position.x;
-    return tw(dur, k => { const e = ease.out(k); pose(keep, mix(P.ready, P.dive, clamp(k * 2.4))); keep.root.position.x = x0 + dir * 1.75 * reach * e; keep.root.position.y = Math.sin(k * Math.PI * .72) * y; keep.body.rotation.z = dir * 1.42 * ease.out(clamp(k * 1.5)); keep.body.position.y = lerp(.8, .5, e); });
+    keeperIdle = false; const x0 = keep.root.position.x, turn = ++keepTurn;
+    const flying = tw(dur, k => { const e = ease.out(k); pose(keep, mix(P.ready, P.dive, clamp(k * 2.4))); keep.root.position.x = x0 + dir * 1.75 * reach * e; keep.root.position.y = Math.sin(k * Math.PI * .72) * y; keep.body.rotation.z = dir * 1.42 * ease.out(clamp(k * 1.5)); keep.body.position.y = lerp(.8, .5, e); });
+    flying.then(() => { if (turn !== keepTurn) return; const y0 = keep.root.position.y; tw(.26, k => { if (turn !== keepTurn) return; keep.root.position.y = lerp(y0, 0, k); keep.body.position.y = lerp(.5, .2, k); }, ease.in); }); // and lands
+    return flying;
   };
   const hitNet = (p, s) => { netU.hit.value.copy(p); netU.ht.value = 0; netU.hs.value = s; };
   const strike = (tier) => { on('kick', tier); emit(26, V(0, .05, 0), { sp: 2.2, up: 1.6, life: .6, size: .06, col: ['#7ed06a', '#3f8a3f', '#cbe89a'], g: -9 }); shake = Math.max(shake, .12 + tier * .05); };
@@ -405,6 +483,15 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     pose(hero, p); hero.body.rotation.x = r; const ground = Math.max(leg(p[0], p[1]), leg(p[2], p[3])); hero.body.position.y = t < .36 ? ground : t < .5 ? Math.max(y, ground) : y; // boots stay on the grass until he jumps
   };
 
+  const spray = (every, c, dirt) => { // dressing for a powered shot: rings in the air, turf torn from the ground under it
+    let next = every, start = null; return (p, k) => { start ||= p.clone(); if (k > next) { next += every; ring(p, vel, { r: .55 + power * .8, d: .38, c, a: .55 }); } if (dirt && p.z > GOAL_Z + .4) { const g = V(p.x, 0, p.z); dig(g, dirt, V(-vel.x, 0, -vel.z), 2.2 + power * 1.8); plough(start, g, 1); } };
+  };
+  const stamp = (at, c, r = 2.4) => { ring(V(at.x, .05, at.z), V(0, 1, 0), { r, d: .55, c, a: .9 }); ring(V(at.x, .08, at.z), V(0, 1, 0), { r: r * .6, d: .4, c, a: .7 }); U.gust.value.set(at.x, at.z, r * .8, 2); };
+  const blastKeeper = () => { // the shot carries him off his feet and into the net
+    keepTurn++; keeperIdle = false; const x = keep.root.position.x, y = keep.root.position.y, z = keep.root.position.z, rz = keep.body.rotation.z;
+    return tw(.7, k => { const e = ease.out(k); pose(keep, mix(P.dive, [.9, .5, 1.2, .4, 1.6, .2, 1.6, .2, .9, .5], clamp(k * 3))); keep.root.position.set(lerp(x, x - .5, e), Math.max(0, lerp(y, .25, k) + Math.sin(k * 3.14) * .55), lerp(z, NZ + .75, e)); keep.body.rotation.z = lerp(rz, rz * .35, e); keep.body.rotation.x = 1.1 * e; }).then(() => { const y1 = keep.root.position.y, b0 = keep.body.position.y, r1 = keep.body.rotation.z, a = [.9, .5, 1.2, .4, 1.6, .2, 1.6, .2, .9, .5]; return tw(.4, k => { pose(keep, mix(a, [1.15, .35, 1.3, .7, .35, .5, .3, .5, .45, .3], k)); keep.root.position.y = lerp(y1, 0, k); keep.body.position.y = lerp(b0, .2, k); keep.body.rotation.set(lerp(1.1, .3, k), 0, lerp(r1, .1, k)); }, ease.in); });
+  };
+
   const F = {
     async 1() { // rolled in while the keeper goes the wrong way
       cut(V(-5.7, .42, -7.6), V(-.4, .75, 0), 36); await runUp(.62); strike(1); follow(); dive(1, .35, .8);
@@ -418,20 +505,20 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       goalMoment(ball.position, 2);
     },
     async 3() { // curler round the keeper
-      cut(V(1.6, .5, 2.4), V(-.5, 1, -8), 44); await runUp(.6); ts = tsGoal = .5; strike(3); follow(); await tw(.07); tsGoal = 1;
-      dive(-1, .75, .8, .92); tU.col.value.set('#ffd257'); tU.a.value = 1;
+      cut(V(1.6, .5, 2.4), V(-.5, 1, -8), 44); await runUp(.6); ts = tsGoal = .5; strike(3); follow(); await tw(.07); tsGoal = 1; blaze(.55, ['#e08a10', '#fff0a0'], 6); stamp(SPOT, '#ffe08a', 1.7); dig(SPOT, 26, V(0, 0, 1), 3);
+      dive(-1, .75, .8, .92); tU.col.value.set('#ffd257'); tU.a.value = 1; const dress = spray(.16, '#ffe9a8', 0);
       const path = bez(SPOT, V(-4.4, 1.6, -3.4), V(-6.1, 3.7, -8), V(-3.0, 1.75, NZ + .75));
-      await flight(path, .98, { spin: 26, chase: (p, k) => { chaseCam(V(.9, .3, 2.5), .62)(p, k); cam.roll = Math.sin(k * 3.1) * -.2; warp(.5 * Math.sin(k * 3.1)); if (k > .72) tsGoal = .32; } });
-      warp(0); cut(V(-1.4, 1.1, -14.6), V(-2.2, 1.6, -9), 52); goalMoment(ball.position, 3); await tw(.42); tsGoal = 1;
+      await flight(path, .98, { spin: 26, fx: dress, chase: (p, k) => { chaseCam(V(.9, .3, 2.5), .62)(p, k); cam.roll = Math.sin(k * 3.1) * -.2; warp(.5 * Math.sin(k * 3.1)); if (k > .72) tsGoal = .32; } });
+      warp(0); cut(V(-1.4, 1.1, -14.6), V(-2.2, 1.6, -9), 52); goalMoment(ball.position, 3); quench(); await tw(.42); tsGoal = 1;
     },
     async 4() { // knuckleball in off the bar
-      cut(V(-2.6, .28, .9), V(.1, .5, -.1), 40); await runUp(.55); ts = tsGoal = .16; strike(4); warp(.7); tw(.12, k => { cam.p.set(lerp(-2.6, -1.4, k), .28, lerp(.9, 1.9, k)); cam.l.set(lerp(.1, 1, k), lerp(.5, 1.2, k), lerp(-.1, -9, k)); }); await tw(.12, k => pose(hero, mix(P.back, P.strike, k)));
-      follow(); tsGoal = 1; dive(1, 1.05, .72, 1); tU.col.value.set('#8ff3ff'); tU.a.value = 1.2;
+      cut(V(-2.6, .28, .9), V(.1, .5, -.1), 40); await runUp(.55); ts = tsGoal = .16; strike(4); warp(.7); tw(.12, k => { cam.p.set(lerp(-2.6, -2.1, k), .28, lerp(.9, 1.0, k)); cam.l.set(lerp(.1, .15, k), lerp(.5, .42, k), lerp(-.1, -.3, k)); }); await tw(.12, k => pose(hero, mix(P.back, P.strike, k)));
+      follow(); tsGoal = 1; blaze(.9, ['#1668ff', '#c8fbff'], 8); blast.color.set(0x3aa0ff); blast.intensity = 10; stamp(SPOT, '#aef4ff', 3); dig(SPOT, 60, V(0, 0, 1), 4.2); dive(1, 1.05, .72, 1); tU.col.value.set('#5fc8ff'); tU.a.value = .5; const dress = spray(.12, '#c8fbff', 4);
       const hit = V(2.5, BAR - .19, GOAL_Z + .06);
-      await flight(bez(SPOT, V(.7, 2.0, -3.5), V(1.6, 3.4, -8), hit), .72, { spin: 1.5, wob: .55, chase: (p, k) => { chaseCam(V(-.5, .12, 1.7), .7)(p, k); warp(.55 + k * .4); shake = .05; if (k > .8) tsGoal = .14; } });
+      await flight(bez(SPOT, V(.7, 2.0, -3.5), V(1.6, 3.4, -8), hit), .72, { spin: 1.5, wob: .55, fx: (p, k) => { dress(p, k); blast.position.copy(p); }, chase: (p, k) => { chaseCam(V(-.5, .12, 1.7), .7)(p, k); warp(.55 + k * .4); shake = .05; if (k > .8) tsGoal = .14; } });
       warp(0); cut(V(1.0, .7, -8.4), V(2.7, 2.3, -11.2), 46); on('bar'); shake = .5; tw(.35, k => { bar.position.y = BAR + Math.sin(k * 40) * .035 * (1 - k); });
       emit(110, hit.clone().add(V(0, .16, 0)), { sp: 5, life: .7, size: .07, col: ['#fff', '#8ff3ff', '#ffd257'], g: -9 }); if (!calm) L.flash.value = .22;
-      await flight(bez(hit, V(2.55, 1.5, -11.5), V(2.6, .5, -11.9), V(2.6, .3, NZ + .3)), .2, { spin: 20 }); goalMoment(ball.position, 4); await tw(.12); tsGoal = 1;
+      await flight(bez(hit, V(2.55, 1.5, -11.5), V(2.6, .5, -11.9), V(2.6, .3, NZ + .3)), .2, { spin: 20 }); goalMoment(ball.position, 4); quench(); blast.intensity = 0; blast.color.set(0xff6a30); await tw(.12); tsGoal = 1;
     },
     async 5() { // overhead kick: one continuous move, with the ball timed to arrive exactly where the boot does
       hero.root.rotation.set(0, Math.PI, 0); hero.root.position.set(-.1, 0, -.35); keeperIdle = true;
@@ -443,19 +530,19 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       await tw(hit, k => {
         const t = k * hit, b = Math.max(0, t - up); overPose(t); side(t);
         ball.position.set(lerp(0, meet.x, clamp(b / (hit - up))), R + vy * b - 4.9 * b * b, lerp(.12, meet.z, clamp(b / (hit - up)))); ball.rotation.x = .4 + b * 9;
-        if (!left && t > .42) { left = true; on('leap'); }
+        if (!left && t > .42) { left = true; on('leap'); stamp(hero.root.position, '#ffd9a0', 2.6); dig(hero.root.position, 70, V(0, 0, .4), 3.6); }
         const slow = ease.io(clamp((t - .5) / .3)); tsGoal = lerp(1, .22, slow); warp(.2 * slow); L.mono.value = calm ? 0 : .6 * slow;
       });
-      L.mono.value = 0; if (!calm) L.flash.value = .4; on('kick', 5); on('fire'); shake = .22; ball.material.emissiveIntensity = .7; fireball.material.opacity = .38; blast.intensity = 14; trailP.forEach(p => p.copy(ball.position)); tU.col.value.set('#ff6a26'); tU.a.value = 1;
+      L.mono.value = 0; if (!calm) L.flash.value = .4; on('kick', 5); on('fire'); shake = .22; ball.material.emissiveIntensity = .35; fireball.material.opacity = .13; blast.intensity = 14; blaze(1, ['#ff2a06', '#ffd878'], 10); for (const [r, d] of [[3.2, .5], [2, .35], [1.1, .25]]) ring(meet, V(.35, .1, 1), { r, d, c: '#ffb070', a: .9 }); trailP.forEach(p => p.copy(ball.position)); tU.col.value.set('#ff5a1a'); tU.a.value = .4;
       emit(130, meet, { sp: 6, life: .8, size: .13, col: ['#ff5436', '#ffd257', '#ffffff'], g: -3 }); tsGoal = .5;
       tw(end - hit, k => overPose(hit + k * (end - hit)));
-      let gone = false; const chase = chaseCam(V(0, 0, 0), .66);
+      let gone = false, hitHim = false; const dress = spray(.1, '#ffb27a', 6), chase = chaseCam(V(0, 0, 0), .66);
       await flight(bez(meet, V(-.9, 2.6, -3.5), V(-2.2, 2.7, -8), V(-2.95, 1.95, NZ + .85)), .74, { spin: 30, chase: (p, k) => {
         if (k < .13) { side(hit + k * .74); return; } // stay to see the ball leave the boot, then go with it
         if (!gone) { gone = true; tsGoal = .85; dive(-1, 1.0, .62, 1); }
-        const near = 1 - ease.io(clamp((k - .13) / .5)); chase(p); cam.p.x += .3 + near * .45; cam.p.y = Math.max(.35, p.y + .22 + near * .5); cam.p.z = p.z + 2.3; warp(.55); shake = Math.max(shake, .03); if (k > .84) tsGoal = .2;
-      }, fx: p => { emit(5, p, { sp: .8, life: .45, size: .15, col: ['#ff5436', '#ff8a3c', '#ffb040'], g: 1.5, spread: .16 }); blast.position.copy(p); } });
-      warp(0); cut(V(-1.2, .8, -15.2), V(-2.4, 1.6, -10), 50); goalMoment(ball.position, 5); on('fireworks'); await tw(.16); tsGoal = 1; fireworks(7); fireball.material.opacity = 0; ball.material.emissiveIntensity = .3; tw(.5, k => { blast.intensity = 14 * (1 - k); });
+        const near = 1 - ease.io(clamp((k - .13) / .5)); chase(p); cam.p.x += .3 + near * .45; cam.p.y = Math.max(.35, p.y + .22 + near * .5); cam.p.z = p.z + 2.3; warp(.32); shake = Math.max(shake, .03); if (k > .84) tsGoal = .3; if (!hitHim && k > .8) { hitHim = true; blastKeeper(); }
+      }, fx: (p, k) => { dress(p, k); emit(5, p, { sp: .8, life: .5, size: .07, col: ['#ff3a10', '#ff6a20', '#ff9a30'], g: 1.5, spread: .16 }); blast.position.copy(p); } });
+      warp(0); cut(V(-1.2, .8, -15.2), V(-2.4, 1.6, -10), 50); goalMoment(ball.position, 5); quench(); for (const r of [3.4, 2]) ring(ball.position, V(0, 0, 1), { r, d: .6, c: '#ffb070', a: 1 }); emit(160, ball.position, { sp: 5, up: 1.5, life: 1.1, size: .22, col: ['#ff3a10', '#ff8a3c', '#ffd070'], g: 1.5, spread: .4 }); on('fireworks'); await tw(.16); tsGoal = 1; fireworks(7); fireball.material.opacity = 0; ball.material.emissiveIntensity = .3; tw(.5, k => { blast.intensity = 14 * (1 - k); });
     },
     async save() { // straight at him
       cut(V(-1.2, .6, 3.4), V(.3, 1, -9), 40); await runUp(.6); strike(1); follow();
@@ -463,29 +550,29 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       await flight(bez(SPOT, V(.5, .7, -4), V(1, 1.1, -8), at), .56, { chase: chaseCam(V(-.2, .4, 2.3), .5) });
       on('save'); shake = .2; emit(16, at, { sp: 2, life: .4, size: .07, col: ['#fff27a', '#fff'] }); hyp.v = .0; cut(V(-1.2, 1.1, -6.6), V(1.2, .8, -10.6), 42);
       await tw(.5, k => { const w = keep.root.position; ball.position.set(w.x + 1.25 * .75, .75 - .4 * k + w.y * .3, GOAL_Z + .8); });
-      cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.3, 2.3, 2.3, 2.3, -.35, .3]); hero.head.rotation.x = -.4; await tw(.8, k => { hero.body.position.y = .92 - .05 * k; }); hero.head.rotation.x = 0;
+      cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); hero.head.rotation.x = -.4; await tw(.8, k => { hero.body.position.y = .92 - .05 * k; }); hero.head.rotation.x = 0;
     },
     async over() { // out of time, over the bar
       cut(V(-1.4, .5, 3.2), V(0, 1.2, -9), 42); await runUp(.45); strike(2); follow(); keeperIdle = true;
       await flight(bez(SPOT, V(.4, 3, -4), V(1.2, 6.5, -9), V(2.2, 10, -26)), .95, { chase: (p, k) => { cam.l.lerp(p, .22); cam.p.z = lerp(3.2, 1.6, k); } });
-      on('save'); hyp.v = 0; ball.position.y = -5; cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.3, 2.3, 2.3, 2.3, -.35, .3]); await tw(.8);
+      on('save'); hyp.v = 0; ball.position.y = -5; cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); await tw(.8);
     },
   };
   const warp = v => { L.warp.value = calm ? 0 : v; };
   const fireworks = async n => { for (let i = 0; i < n; i++) { const p = V(-26 + Math.random() * 52, 24 + Math.random() * 14, -44); emit(80, p, { sp: 13, life: 1.6, size: 1.3, col: [['#ff5436', '#ffb199'], ['#ffd257', '#fff'], ['#5ff0e0', '#fff']][i % 3], g: -5 }); on('pop'); await tw(.24); } };
 
   /* ---------- per-frame ---------- */
-  const tmp = V(0, 0, 0), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S1 = V(1, 1, 1);
+  const tmp = V(0, 0, 0);
   const fogA = C('#b5524a'), fogB = C('#0d1822'), hA = C('#ffb09a'), hB = C('#7fa6c4');
   function step(real) {
     real = Math.min(real, .05); ts += (tsGoal - ts) * (1 - Math.exp(-real * 26)); const dt = real * (rush ? 9 : ts); T += dt; U.t.value = T;
     const run = tweens; tweens = []; const done = [];
     for (const w of run) { w.t += dt; const k = clamp(w.t / w.dur); w.fn(w.e(k), k); if (k < 1) tweens.push(w); else done.push(w); } done.forEach(w => w.res());
-    idle(); if (mode === 'home') homeCam(); if (cam.fn) cam.fn(dt);
+    idle(); people.forEach(f => f()); if (mode === 'home') homeCam(); if (cam.fn) cam.fn(dt);
     // light
     night += (nightGoal - night) * (1 - Math.exp(-real * .9)); U.night.value = night;
     towers.forEach(o => { let a = clamp((night - o.at) * 7); if (a > 0 && a < 1) a *= Math.random() < .4 ? .25 : 1; o.lm.color.setScalar(.12 + a * 3.2); o.gm.opacity = a * .62; o.bm.uniforms.a.value = a * night; });
-    sun.intensity = 3.4 * (1 - night); fill.intensity = .5 + night * 2.2; hemi.intensity = lerp(2.4, 1.0, night); hemi.color.lerpColors(hA, hB, night); flood.intensity = lerp(2.0, 3.2, night); strip.color.setScalar(lerp(.7, 2.0, night)); scene.fog.color.lerpColors(fogA, fogB, night); crowd.material.uniforms.fogC.value.copy(scene.fog.color); boardM.color.setScalar(lerp(.7, .72, night)); boardT.offset.x = T * .012; renderer.toneMappingExposure = lerp(.98, 1.02, night);
+    sun.intensity = 3.4 * (1 - night); fill.intensity = .4 + night * 1.3; hemi.intensity = lerp(2.0, .62, night); hemi.color.lerpColors(hA, hB, night); flood.intensity = lerp(2.0, 3.2, night); strip.color.setScalar(lerp(.7, 2.0, night)); scene.fog.color.lerpColors(fogA, fogB, night); crowd.material.uniforms.fogC.value.copy(scene.fog.color); boardM.color.setScalar(lerp(.7, .72, night)); boardT.offset.x = T * .012; renderer.toneMappingExposure = lerp(.98, 1.02, night);
     hyp.v += (hyp.base - hyp.v) * (1 - Math.exp(-dt * .42)); U.hype.value = hyp.v; netU.ht.value += dt;
     // ball in the net
     if (sink) { sink.v.y -= 9.8 * dt; ball.position.addScaledVector(sink.v, dt); if (ball.position.y < R) { ball.position.y = R; sink.v.y *= -.4; sink.v.multiplyScalar(.7); } ball.position.z = clamp(ball.position.z, NZ + .3, GOAL_Z + 1); ball.rotation.x += sink.v.z * dt * 4; }
@@ -496,7 +583,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     // ribbon
     if (tU.a.value > .01) { if (!sink) { for (let i = TN - 1; i > 0; i--) trailP[i].copy(trailP[i - 1]); trailP[0].copy(ball.position); } else tU.a.value *= Math.exp(-dt * 5); }
     for (let i = 0; i < TN; i++) { const p = trailP[i], q = trailP[Math.min(i + 1, TN - 1)]; tmp.subVectors(q, p).cross(V(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z)); if (tmp.lengthSq() > 1e-9) tmp.normalize(); tmp.multiplyScalar(R * .85 * (1 - i / TN)); tp.set([p.x + tmp.x, p.y + tmp.y, p.z + tmp.z, p.x - tmp.x, p.y - tmp.y, p.z - tmp.z], i * 6); } tG.attributes.position.needsUpdate = true;
-    fireball.position.copy(ball.position);
+    fireball.position.copy(ball.position); moveEffects(dt);
     // lens
     shake *= Math.exp(-real * 5); L.flash.value *= Math.exp(-real * 7);
     const s = calm ? 0 : shake * .16; camera.position.copy(cam.p).add(tmp.set((Math.random() - .5) * s, (Math.random() - .5) * s, (Math.random() - .5) * s)); camera.position.y = Math.max(.18, camera.position.y); camera.up.set(Math.sin(cam.roll), Math.cos(cam.roll), 0); camera.lookAt(cam.l);
@@ -507,12 +594,12 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   /* ---------- quality ---------- */
   let ratio = Math.min(devicePixelRatio || 1, 1.75), slow = 0, seen = 0, level = 0;
   const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer.setPixelRatio(ratio); composer.setSize(w, h); bloom.resolution.set(w / 2, h / 2); camera.aspect = w / h; camera.updateProjectionMatrix(); L.asp.value = w / h; pU.k.value = h * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)); };
-  const lower = () => { level++; if (level === 1) ratio = Math.min(ratio, 1.1); if (level === 2) { bloom.enabled = false; manG.instanceCount = seats.length * .55 | 0; blades.instanceCount = 3500; } if (level === 3) { ratio = .75; flood.castShadow = false; } resize(); };
+  const lower = () => { level++; if (level === 1) ratio = Math.min(ratio, 1.1); if (level === 2) { bloom.enabled = false; manG.instanceCount = seats.length * .55 | 0; blades.instanceCount = 9000; } if (level === 3) { ratio = .75; flood.castShadow = false; } resize(); };
   const watch = ms => { if (level > 2 || document.hidden || ms > 400) return; seen++; if (ms > 30) slow++; if (seen >= 80) { if (slow > 44) lower(); seen = slow = 0; } };
 
   let lastR = -1;
   const api = {
-    step, render: () => composer.render(), resize, watch, lower,
+    ready, step, render: () => composer.render(), resize, watch, lower,
     setNight: v => { nightGoal = v; }, jumpNight: v => { night = nightGoal = v; }, hype: v => { hyp.v = Math.max(hyp.v, v); }, set onTick(f) { ticks = f; },
     skip: () => { rush = true; },
     home() { tweens = []; rush = false; L.wipe.value = 0; L.mono.value = L.dim.value = 0; blast.intensity = 0; keep.root.position.y = 0; cam.fn = null; mode = 'home'; sink = null; place(); warp(0); tsGoal = 1; hyp.base = .14; },

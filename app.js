@@ -77,8 +77,8 @@ const fake = () => ({ home() { }, wipe: async f => { f && f(); }, ask: async () 
 let stage = fake();
 const booted = (async () => {
   try {
-    const { createStage } = await import('./stage.js?v=4'); const c = $('#gl');
-    stage = createStage(c, { calm, on: (n, k) => { sound.play(n, k); if (n === 'goal') document.body.dataset.pop = k; } }); stage.home(); window.floodlit = stage;
+    const { createStage } = await import('./stage.js?v=5'); const c = $('#gl');
+    stage = createStage(c, { calm, on: (n, k) => { sound.play(n, k); if (n === 'goal') document.body.dataset.pop = k; } }); stage.home(); window.floodlit = stage; await Promise.race([stage.ready, wait(12000)]);
     addEventListener('resize', () => stage.resize());
     if (!window.__manual) { let last = performance.now(); const loop = n => { const ms = n - last; last = n; stage.step(ms / 1000); stage.render(); stage.watch(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
     c.classList.add('on');
