@@ -2,11 +2,12 @@
 // Units are metres. The penalty spot is the origin, the goal line is z = -11.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { createPeople } from './people.js?v=12';
+import { DEFAULT_LOOK } from './look.js?v=12';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const C = h => new THREE.Color(h);
@@ -30,7 +31,7 @@ function canvasTex(w, h, draw, repeat) {
   return t;
 }
 
-export function createStage(canvas, { calm = false, on = () => {} } = {}) {
+export function createStage(canvas, { calm = false, on = () => {}, look = {} } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -51,11 +52,14 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
         vec3 dusk=mix(vec3(1.,.36,.16),vec3(.93,.30,.33),smoothstep(0.,.16,y));
         dusk=mix(dusk,vec3(.24,.22,.42),smoothstep(.12,.42,y));dusk=mix(dusk,vec3(.03,.13,.24),smoothstep(.35,.95,y));
         vec3 dark=mix(vec3(.07,.10,.17),vec3(.008,.02,.045),smoothstep(0.,.5,y));
-        vec2 q=v.xz/(v.y+.18);float c=smoothstep(.42,.8,fbm(q*vec2(1.1,2.6)+t*.006));
+        vec2 q=v.xz/(v.y+.18);vec2 dr=vec2(t*.022,t*.009);float w=fbm(q*1.3+dr*1.6);float c=smoothstep(.40,.86,fbm(q*vec2(1.0,2.1)+dr+w*.55));float c2=smoothstep(.40,.86,fbm(q*vec2(1.0,2.1)+dr+w*.55+vec2(-.09,.13)));
         float sun=pow(max(dot(v,normalize(vec3(-.35,.1,-1.))),0.),18.);
-        dusk+=vec3(1.,.5,.2)*sun*.8;dusk=mix(dusk,mix(vec3(1.,.5,.38),vec3(.32,.2,.36),smoothstep(.05,.5,y)),c*.6);
-        dark+=vec3(.05,.06,.09)*c;
-        vec2 g=floor(v.xz/(v.y+.4)*190.);float s=step(.9965,h(g))*(.5+.5*sin(t*2.+h(g+3.)*30.));
+        dusk+=vec3(1.,.5,.2)*sun*.8;dusk=mix(dusk,mix(vec3(1.,.55,.40),vec3(.34,.22,.38),smoothstep(.05,.5,y)),c*.7);dusk+=vec3(1.,.62,.40)*max(0.,c-c2)*.55;
+        dark+=vec3(.16,.12,.10)*exp(-y*9.);                                         // glow of the city
+        dark=mix(dark,vec3(.085,.10,.145)+vec3(.10,.09,.08)*exp(-y*5.),c*.75);dark+=vec3(.10,.12,.17)*max(0.,c-c2);
+        vec3 md=normalize(vec3(.62,.52,-1.));float mo=dot(v,md);dark+=(vec3(.95,.96,1.)*smoothstep(.99965,.99978,mo)*(.75+.25*n(v.xy*160.))+vec3(.30,.36,.50)*pow(max(mo,0.),420.)+vec3(.07,.09,.14)*pow(max(mo,0.),40.))*(1.-c*.7);
+        vec2 g=floor(v.xz/(v.y+.4)*190.);float s=step(.9955,h(g))*(.45+.55*sin(t*(1.5+h(g)*4.)+h(g+3.)*30.));
+        float ap=fract(t*.011);vec3 pd=normalize(vec3(mix(-1.6,1.6,ap),.62,-1.));float pl=smoothstep(.999985,.999998,dot(v,pd))*step(.5,fract(t*1.3));dark+=vec3(4.,.7,.5)*pl; // a plane going over
         vec3 col=mix(dusk,dark,night)+s*smoothstep(.45,1.,night)*(1.-c)*.8*smoothstep(.1,.4,y);
         gl_FragColor=vec4(col,1.);}`,
   }));
@@ -65,12 +69,15 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   /* ---------- lights ---------- */
   const hemi = new THREE.HemisphereLight(0xffb59a, 0x23402c, 1); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xff8a4c, 2.4); sun.position.set(-14, 7, -34); scene.add(sun);
-  const flood = new THREE.DirectionalLight(0xfff4e2, 1); flood.position.set(-11, 19, 13); flood.target.position.set(0, 0, -5);
-  flood.castShadow = true; flood.shadow.mapSize.set(1024, 1024); flood.shadow.bias = -0.0006; flood.shadow.normalBias = 0.03;
-  Object.assign(flood.shadow.camera, { left: -10, right: 10, top: 12, bottom: -12, near: 5, far: 45 });
-  scene.add(flood, flood.target);
-  const fill = new THREE.DirectionalLight(0xcfe4ff, 0); fill.position.set(18, 9, -6); scene.add(fill);
-  const rim = new THREE.DirectionalLight(0xffe2c4, 1.5); rim.position.set(9, 7, -16); scene.add(rim);
+  const caster = (l, x, y, z, size) => { l.position.set(x, y, z); l.target.position.set(0, 0, -4); l.castShadow = true; l.shadow.mapSize.set(size, size); l.shadow.bias = -.0004; l.shadow.normalBias = .02; l.shadow.radius = 2.5; Object.assign(l.shadow.camera, { left: -10, right: 10, top: 11, bottom: -11, near: 5, far: 48 }); scene.add(l, l.target); return l; };
+  const small = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
+  const flood = caster(new THREE.DirectionalLight(0xfff6ea, 1), -12, 20, 14, small ? 1024 : 2048), rim = caster(new THREE.DirectionalLight(0xe6f0ff, 1.5), 13, 19, -21, small ? 512 : 1024);
+  const fill = new THREE.DirectionalLight(0xcfe4ff, 0); fill.position.set(18, 14, 16); scene.add(fill);
+  { // what the shiny things reflect: a dark bowl, four banks of floodlights, the grass
+    const e = new THREE.Scene(); e.background = C('#141c2c'); const lamp = (x, y, z, w, h, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k * .97, k * .9), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m); };
+    lamp(-30, 26, -22, 11, 9, 26); lamp(30, 26, -22, 11, 9, 26); lamp(-30, 26, 26, 11, 9, 20); lamp(30, 26, 26, 11, 9, 20); lamp(0, 9, -34, 46, 5, .9); lamp(-36, 9, 0, 46, 5, .7); lamp(36, 9, 0, 46, 5, .7);
+    const g = new THREE.Mesh(new THREE.CircleGeometry(60, 24), new THREE.MeshBasicMaterial({ color: 0x24401f })); g.rotation.x = -Math.PI / 2; g.position.y = -2; e.add(g); const pg = new THREE.PMREMGenerator(renderer); scene.environment = pg.fromScene(e, .02).texture; pg.dispose();
+  }
   const blast = new THREE.PointLight(0xff6a30, 0, 14, 1.6); scene.add(blast);
 
   /* ---------- pitch ---------- */
@@ -80,7 +87,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     for (let i = 0; i < 90000; i++) { const v = Math.random(); g.fillStyle = v < .5 ? 'rgba(16,30,10,.30)' : v < .93 ? 'rgba(128,156,84,.20)' : 'rgba(178,168,104,.28)'; g.fillRect(Math.random() * w, Math.random() * h, 1.3, 3 + Math.random() * 4); }
   }, true);
   turf.repeat.set(16, 12); turf.offset.set(0, .22);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 132), new THREE.MeshStandardMaterial({ map: turf, bumpMap: turf, bumpScale: 2.2, roughness: .96 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(130, 132), new THREE.MeshStandardMaterial({ map: turf, bumpMap: turf, bumpScale: 2.2, roughness: .96, envMapIntensity: .25 }));
   ground.rotation.x = -Math.PI / 2; ground.position.z = 41; ground.receiveShadow = true; scene.add(ground);
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f8f2, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2 });
   const line = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), white); m.rotation.x = -Math.PI / 2; m.position.set(x, .012, z); m.receiveShadow = true; scene.add(m); };
@@ -91,19 +98,24 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   arc.rotation.x = -Math.PI / 2; arc.position.y = .012; scene.add(arc);
   const dot = new THREE.Mesh(new THREE.CircleGeometry(.13, 20), white); dot.rotation.x = -Math.PI / 2; dot.position.y = .013; scene.add(dot);
 
-  // grass blades near the spot, swaying in the vertex shader
-  const bladeG = new THREE.BufferGeometry();
-  bladeG.setAttribute('position', new THREE.Float32BufferAttribute([-.0065, 0, 0, .0065, 0, 0, .002, .06, 0], 3));
-  const GR = 34000, gOff = new Float32Array(GR * 4);
-  for (let i = 0; i < GR; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 6.2; gOff.set([Math.cos(a) * r, .6 + Math.random() * .8, Math.sin(a) * r + 1.6, Math.random() * 6.28], i * 4); }
-  const blades = new THREE.InstancedBufferGeometry(); blades.setAttribute('position', bladeG.attributes.position); blades.setAttribute('o', new THREE.InstancedBufferAttribute(gOff, 4)); blades.instanceCount = GR;
-  const grass = new THREE.Mesh(blades, new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: U,
-    vertexShader: `attribute vec4 o;uniform float t;uniform vec4 gust;varying float k;varying float hu;varying float st;void main(){float c=cos(o.w),s=sin(o.w);vec3 p=position;p.y*=o.y;
-      p=vec3(p.x*c,p.y,p.x*s);k=position.y/.06;p.x+=k*k*(.018*sin(t*1.7+o.x*2.+o.z)+.02*sin(o.w*3.));vec2 aw=o.xz-gust.xy;float gd=length(aw);float gf=gust.w*exp(-gd*gd/(gust.z*gust.z))*k;p.xz+=aw/max(gd,.05)*gf*.075;p.y*=1.-min(.8,gf*.75);p.x+=gf*.02*sin(t*60.+o.w*9.);hu=fract(o.w*7.3);st=step(.5,fract((o.z+3.03)/11.));gl_Position=projectionMatrix*modelViewMatrix*vec4(p+vec3(o.x,0.,o.z),1.);}`,
-    fragmentShader: `uniform float night;varying float k;varying float st;varying float hu;void main(){vec3 a=mix(vec3(.020,.045,.014),mix(vec3(.10,.19,.055),vec3(.20,.23,.09),hu*hu),k)*mix(.88,1.08,st);gl_FragColor=vec4(a*mix(vec3(2.6,1.35,.8),vec3(.9,1.02,1.),night),1.);}`,
-  }));
-  grass.frustumCulled = false; scene.add(grass);
+  // Real depth in the grass: thin slices stacked from root to tip, each showing only the blades that reach that high. They bend with the wind.
+  const LAYERS = small ? 6 : 11, lawnG = new THREE.InstancedBufferGeometry(); { const p = new THREE.PlaneGeometry(34, 30, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, -2.5); lawnG.index = p.index; lawnG.attributes = { ...p.attributes }; lawnG.setAttribute('sl', new THREE.InstancedBufferAttribute(Float32Array.from({ length: LAYERS }, (_, i) => (i + 1) / LAYERS), 1)); lawnG.instanceCount = LAYERS; }
+  const lawnM = new THREE.MeshLambertMaterial({ map: turf, envMap: null }); lawnM.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { tt: U.t, gust: U.gust });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float sl;varying float vS;varying vec3 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=sl*.034;vS=sl;vG=transformed;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vS;varying vec3 vG;uniform float tt;uniform vec4 gust;
+      float gh(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+      float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y);}`)
+      .replace('#include <map_fragment>', `
+        float dc=distance(cameraPosition,vG);float fade=smoothstep(13.,4.,dc);if(fade<=0.)discard;
+        vec2 wd=vec2(.8,.6)*(.004+.012*gn(vG.xz*.35-vec2(tt*1.1,tt*.7)))+vec2(sin(tt*7.+vG.x*9.),cos(tt*6.+vG.z*8.))*.0011;
+        vec2 aw=vG.xz-gust.xy;float gd=length(aw);float gf=gust.w*exp(-gd*gd/(gust.z*gust.z));wd+=aw/max(gd,.05)*gf*.03;
+        vec2 gp=vG.xz-wd*vS*vS;vec2 cell=floor(gp*150.);float r1=gh(cell),r2=gh(cell+71.);vec2 lc=fract(gp*150.)-.5-(vec2(r2,gh(cell+13.))-.5)*.45;
+        float tall=(.45+.55*r1)*(1.-min(.7,gf*.6));float keep=(1.-vS/tall)*.62;if(vS>tall||length(lc)>keep+.02||gh(cell+floor(vS*40.))>fade*1.3+.05)discard;
+        vec2 tuv=vec2((vG.x+65.)/130.,1.-(vG.z+25.)/132.)*vec2(16.,12.)+vec2(0.,.22);vec4 tc=texture2D(map,tuv);
+        diffuseColor.rgb*=tc.rgb*mix(.34,1.62,vS)*mix(vec3(.86,.94,.80),vec3(1.22,1.14,.86),r2*r2);`);
+  };
+  const lawn = new THREE.Mesh(lawnG, lawnM); lawn.receiveShadow = true; lawn.frustumCulled = false; scene.add(lawn);
 
   /* ---------- goal and net ---------- */
   const post = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .35, metalness: .1, emissive: 0xffffff, emissiveIntensity: .12 });
@@ -136,51 +148,77 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   const roofM = new THREE.MeshStandardMaterial({ color: 0x2a3a45, roughness: .8 });
   const strip = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const ROWS = 16, seats = [];
-  const stand = (cx, cz, len, rot, roof = true) => {
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = rot; scene.add(g); g.updateMatrixWorld();
+  const stand = (cx, cz, len, rot, roof = true, base = 0, set = 0, rows = ROWS) => {
+    const g = new THREE.Group(); g.rotation.y = rot; g.position.set(cx, base, cz).addScaledVector(V(Math.sin(rot), 0, Math.cos(rot)), -set); scene.add(g); g.updateMatrixWorld();
     const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
     add(new THREE.BoxGeometry(len, 1.3, .4), concrete, 0, .65, 0);
-    const D = ROWS * .95, H = ROWS * .6, L = Math.hypot(D, H);
+    const D = rows * .95, H = rows * .6, L = Math.hypot(D, H);
     add(new THREE.BoxGeometry(len, .3, L), concrete, 0, 1 + H / 2 - .15, -D / 2, Math.atan2(H, D));
     const up = roof ? 11 : 2; add(new THREE.BoxGeometry(len, H + up, .6), roofM, 0, (H + up) / 2, -D - .6);
     if (roof) add(new THREE.BoxGeometry(len, .55, D * .95), roofM, 0, H + 8.6, -D * .55, -.1);
     if (roof) add(new THREE.BoxGeometry(len, .16, .16), strip, 0, H + 7.55, -D * .09);
-    for (let r = 0; r < ROWS; r++) for (let x = -len / 2 + .5; x < len / 2; x += .74) {
+    for (let r = 0; r < rows; r++) for (let x = -len / 2 + .5; x < len / 2; x += .74) {
       if (Math.abs(((x + 200) % 14) - 7) < .55 || Math.random() < .05) continue;
       seats.push(g.localToWorld(V(x + (Math.random() - .5) * .2, 1.25 + r * .6, -r * .95 - .35)).toArray().concat(rot));
     }
   };
-  stand(0, -20.5, 78, 0, false); stand(-43, 38, 108, Math.PI / 2); stand(43, 38, 108, -Math.PI / 2); stand(0, 103, 78, Math.PI);
+  stand(0, -20.5, 78, 0, false); stand(-43, 38, 108, Math.PI / 2, false); stand(43, 38, 108, -Math.PI / 2, false); stand(0, 103, 78, Math.PI, false);
+  for (const [x, z, l, a] of [[-43, 38, 108, Math.PI / 2], [43, 38, 108, -Math.PI / 2], [0, 103, 78, Math.PI]]) stand(x, z, l, a, true, 11.2, 13.5, 12);
   for (let i = seats.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[seats[i], seats[j]] = [seats[j], seats[i]]; }
-  // Twelve real-looking fans in two poses, one row of the picture each: hands together, and arms up.
+  // Twelve real-looking fans, each filmed for eight frames of motion capture: four clapping, four cheering.
   const fans = new THREE.TextureLoader().load(new URL('./models/crowd.webp', import.meta.url).href); fans.colorSpace = THREE.NoColorSpace; fans.anisotropy = 4;
   const manG = new THREE.InstancedBufferGeometry(); manG.setAttribute('position', new THREE.Float32BufferAttribute([-.5, 0, 0, .5, 0, 0, .5, 1, 0, -.5, 1, 0], 3)); manG.setIndex([0, 1, 2, 0, 2, 3]);
   { const o = new Float32Array(seats.length * 4), k = new Float32Array(seats.length); seats.forEach((s, i) => { o.set([s[0], s[1] - .1, s[2], Math.random()], i * 4); k[i] = Math.random(); });
     manG.setAttribute('o', new THREE.InstancedBufferAttribute(o, 4)); manG.setAttribute('k', new THREE.InstancedBufferAttribute(k, 1)); manG.instanceCount = seats.length; }
+  const club = { value: C('#e8392b') }, club2 = { value: C('#14161c') };
   const crowd = new THREE.Mesh(manG, new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { ...U, map: { value: fans }, fogC: { value: C('#000') } },
+    side: THREE.DoubleSide, uniforms: { ...U, map: { value: fans }, club, club2, fogC: { value: C('#000') } },
     vertexShader: `attribute vec4 o;attribute float k;uniform float t,hype,night;varying vec2 u;varying vec2 cell;varying float fd,fl,tint,li;varying vec3 lc;
-      void main(){float r=o.w;float beat=sin(t*(4.+r*2.5)+r*40.);float go=smoothstep(r*.8,r*.8+.25,hype);float up=max(0.,beat);
-      vec3 w=o.xyz;vec2 side=normalize(vec2(cameraPosition.z-w.z,-(cameraPosition.x-w.x)));float sz=.94+.12*fract(k*31.);
-      float x=position.x*1.15*sz*(fract(k*57.)<.5?-1.:1.);w.xz+=side*x;w.y+=position.y*2.3*sz-.05+up*go*.34+sin(t*1.6+r*30.)*.015;w.x+=sin(t*1.1+r*50.)*.03;
-      float who=floor(k*12.),pose=go>.5&&beat>-.55?1.:step(.93,fract(r*13.+floor(t*.25+r*7.)*.37));
-      u=vec2((who+position.x+.5)/12.,(1.-pose)*.5+position.y*.5);cell=vec2(position.x,position.y);tint=step(.52,fract(k*91.));
-      li=.55+.3*fract(k*17.);li*=1.-.35*smoothstep(3.,12.,o.y);lc=mix(vec3(1.02,.66,.54),vec3(.86,.94,1.05),night);
-      float tw=floor(t*7.+r*90.);fl=step(1.-.006*hype-.0006,fract(sin(tw*12.9+r*781.)*4375.));
+      void main(){float r=o.w;float go=smoothstep(r*.8,r*.8+.22,hype);
+      float wave=smoothstep(.93,1.,sin(o.x*.09+o.z*.05-t*.55));go=max(go,wave*step(.25,fract(r*3.7))); // a slow wave keeps going round the ground
+      float beat=sin(t*(4.4+r*2.)+r*40.),up=max(0.,beat);vec3 w=o.xyz;vec2 side=normalize(vec2(cameraPosition.z-w.z,-(cameraPosition.x-w.x)));float sz=.94+.12*fract(k*31.);
+      float x=position.x*1.446*sz*(fract(k*57.)<.5?-1.:1.);w.xz+=side*x;w.y+=position.y*2.35*sz-.25+up*go*.30+sin(t*1.6+r*30.)*.012;w.x+=sin(t*(1.+r)+r*50.)*.035;
+      float who=floor(k*12.);float sp=mix(3.+r*3.,6.+r*4.,go);float f=floor(mod(t*sp+r*20.,6.));f=f>3.5?6.-f:f;float clap=step(.42,fract(r*13.+floor(t*.12+r*5.)*.37));
+      float row=go>.5?4.+f:clap>.5?f:0.;u=vec2((who+position.x+.5)/12.,1.-(row+1.-position.y)/8.);cell=vec2(position.x,position.y);tint=step(.40,fract(k*91.));
+      li=.46+.26*fract(k*17.);li*=1.-.30*smoothstep(3.,24.,o.y);lc=mix(vec3(1.05,.70,.58),vec3(.92,.97,1.06),night);
+      float tw=floor(t*7.+r*90.);fl=step(1.-.006*hype-.0008,fract(sin(tw*12.9+r*781.)*4375.));
       vec4 mv=viewMatrix*vec4(w,1.);fd=-mv.z;gl_Position=projectionMatrix*mv;}`,
-    fragmentShader: `uniform sampler2D map;uniform vec3 fogC;varying vec2 u;varying vec2 cell;varying float fd,fl,tint,li;varying vec3 lc;
-      void main(){vec4 c=texture2D(map,u);if(c.a<.4)discard;vec3 a=c.rgb/max(c.a,.6);a*=a;float shirt=tint*smoothstep(.36,.40,cell.y)*(1.-smoothstep(.64,.665,cell.y))*(1.-smoothstep(.13,.16,abs(cell.x)));
-      float l=dot(a,vec3(.3,.6,.1));a=mix(a,vec3(1.,.13,.06)*(.12+l*1.1),shirt*.85);a*=li*lc*mix(.45,1.,smoothstep(.2,.62,cell.y));
-      float f=fl*(1.-smoothstep(.0,.05,length(vec2(cell.x,(cell.y-.62)*2.))));gl_FragColor=vec4(mix(a,fogC,smoothstep(45.,210.,fd)*.8)+f*vec3(6.),1.);}`,
+    fragmentShader: `uniform sampler2D map;uniform vec3 fogC,club,club2;varying vec2 u;varying vec2 cell;varying float fd,fl,tint,li;varying vec3 lc;
+      void main(){vec4 c=texture2D(map,u);if(c.a<.42)discard;vec3 a=c.rgb/max(c.a,.6);a*=a;
+      float mx=max(a.r,max(a.g,a.b)),mn=min(a.r,min(a.g,a.b));float skin=step(.10,a.r-a.b)*step(a.g,a.r)*step(.12,a.r);
+      float shirt=tint*smoothstep(.42,.45,cell.y)*(1.-smoothstep(.735,.75,cell.y))*(1.-skin*.9);float l=dot(a,vec3(.3,.6,.1));vec3 cc=li>.86?club2:club;a=mix(a,cc*(.16+l*1.35),shirt*.9);
+      a*=li*lc*mix(.5,1.,smoothstep(.2,.62,cell.y));float f=fl*(1.-smoothstep(.0,.05,length(vec2(cell.x,(cell.y-.66)*2.))));
+      gl_FragColor=vec4(mix(a,fogC,smoothstep(45.,210.,fd)*.8)+f*vec3(7.),1.);}`,
   }));
   crowd.frustumCulled = false; scene.add(crowd);
+
+  /* ---------- big screen and flags ---------- */
+  const scr = document.createElement('canvas'); scr.width = 1024; scr.height = 432; const sg = scr.getContext('2d'), scrT = new THREE.CanvasTexture(scr); scrT.colorSpace = THREE.SRGBColorSpace; scrT.anisotropy = 4;
+  const info = { score: 0, shot: 0, of: 7, r: [], name: 'YOU', num: '7', c1: '#e8392b', c2: '#14161c', msg: '', at: 0 }; let shown = 0, scrClock = 0;
+  const drawScreen = t => { const g = sg, w = 1024, h = 432, k = Math.min(1, (t - info.at) / .5); shown += (info.score - shown) * .25; if (Math.abs(info.score - shown) < .6) shown = info.score;
+    g.fillStyle = '#080c16'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : info.c1 + '26'; const x = ((i * 190 + t * 70) % 1710) - 340; g.beginPath(); g.moveTo(x, h); g.lineTo(x + 190, 0); g.lineTo(x + 300, 0); g.lineTo(x + 110, h); g.fill(); }
+    g.textBaseline = 'middle';
+    if (info.msg && t - info.at < 4.5) { const p = .5 + .5 * Math.sin(t * 9); g.fillStyle = info.c1; g.fillRect(0, h * .2, w * (1 - (1 - k) ** 3), h * .6); g.font = '400 210px Shirt, Impact'; g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${.75 + .25 * p})`; const m = g.measureText(info.msg).width; g.save(); g.translate(w / 2 + (1 - k) * 500, h / 2 + 12); g.scale(Math.min(1, 940 / m), 1); g.fillText(info.msg, 0, 0); g.restore(); }
+    else { g.textAlign = 'left'; g.font = '400 66px Shirt, Impact'; g.fillStyle = '#fff'; g.fillText(`${info.num}  ${info.name}`.toUpperCase(), 48, 72); g.fillStyle = info.c1; g.fillRect(48, 114, 928, 6); g.fillStyle = '#fff'; g.font = '400 220px Shirt, Impact'; g.fillText(String(Math.round(shown)), 44, 240); g.textAlign = 'right'; g.font = '400 60px Shirt, Impact'; g.fillStyle = '#9fb0cc'; g.fillText(info.of ? `SHOT ${Math.min(info.shot + 1, info.of)}/${info.of}` : 'SEVEN SHOTS', 976, 190);
+      const n = info.of || 7; for (let i = 0; i < n; i++) { const v = info.r[i], bh = v == null ? 0 : 14 + v * 14, x = 560 + i * 60; g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, 262, 46, 90); g.fillStyle = v ? '#ffd257' : '#ff5436'; g.fillRect(x, 352 - bh, 46, bh); if (i === info.shot) { g.strokeStyle = `rgba(255,255,255,${.5 + .5 * Math.sin(t * 5)})`; g.lineWidth = 5; g.strokeRect(x - 3, 259, 52, 96); } }
+      g.fillStyle = '#e8edf7'; g.font = '400 34px Shirt, Impact'; g.textAlign = 'left'; const s = 'A NEW QUIZ EVERY NIGHT   ·   SAY WHAT NOBODY ELSE SAYS   ·   SEVEN SHOTS   ·   ', m = g.measureText(s).width; for (let x = -((t * 90) % m); x < w; x += m) g.fillText(s, x, 402); }
+    scrT.needsUpdate = true; };
+  { const m = new THREE.MeshBasicMaterial({ map: scrT, toneMapped: true, color: new THREE.Color(1.02, 1.02, 1.05) }); const p = new THREE.Mesh(new THREE.PlaneGeometry(24, 10.1), m); p.position.set(0, 17.6, -37.2); p.rotation.x = .1; scene.add(p);
+    const f = new THREE.Mesh(new THREE.BoxGeometry(25.4, 11.4, 1.2), roofM); f.position.set(0, 17.6, -38); f.rotation.x = .1; scene.add(f); for (const x of [-9, 9]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, 14, 8), roofM); l.position.set(x, 7, -38); scene.add(l); } }
+  const flagU = { t: U.t, club, club2, hype: U.hype, night: U.night }, flagN = 20, flagG = new THREE.InstancedBufferGeometry(); { const p = new THREE.PlaneGeometry(1, 1, 12, 5).translate(.5, 0, 0); flagG.index = p.index; flagG.attributes = { ...p.attributes }; const o = new Float32Array(flagN * 4); for (let i = 0; i < flagN; i++) { const s = seats[(i * 97) % seats.length], b = i < 12; const row = b ? (Math.random() * 14 | 0) : 0; o.set(b ? [-36 + Math.random() * 72, 3.6 + row * .6, -21 - row * .95, Math.random()] : [s[0], s[1] + 2.4, s[2], Math.random()], i * 4); } o.set([-34, 1.35, GOAL_Z, .001], 0); o.set([34, 1.35, GOAL_Z, .002], 4); flagG.setAttribute('o', new THREE.InstancedBufferAttribute(o, 4)); flagG.instanceCount = flagN; }
+  const flags = new THREE.Mesh(flagG, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: flagU, vertexShader: `attribute vec4 o;uniform float t,hype;varying vec2 u;varying float s;varying float k;
+      void main(){float corner=step(o.w,.003);k=o.w;u=vec2(position.x,position.y+.5);float sz=mix(1.1+o.w*1.1,.55,corner);vec3 p=vec3(position.x*sz*1.45,position.y*sz,0.);float a=t*(5.+o.w*2.)-position.x*5.+o.w*40.;p.z+=sin(a)*.22*position.x*sz;p.y+=sin(a*.7+1.)*.10*position.x*sz-position.x*position.x*.12*sz;s=cos(a);
+      float sw=(1.-corner)*sin(t*(1.6+o.w*1.4+hype*1.5)+o.w*30.)*(.45+hype*.5);float c=cos(sw),d=sin(sw);p.xy=mat2(c,d,-d,c)*(p.xy+vec2(0.,(1.-corner)*.9));gl_Position=projectionMatrix*viewMatrix*vec4(p+o.xyz,1.);}`,
+    fragmentShader: `uniform vec3 club,club2;uniform float night;varying vec2 u;varying float s;varying float k;void main(){float m=k<.35?step(.5,fract(u.y*2.5)):k<.7?step(.5,u.x):step(abs(u.y-u.x),.22);vec3 c=mix(club,club2,m);if(k<.003)c=vec3(1.,.82,.1);gl_FragColor=vec4(c*(.62+.30*s)*mix(vec3(1.,.75,.62),vec3(1.),night),1.);}` }));
+  flags.frustumCulled = false; scene.add(flags);
+  for (const x of [-34, 34]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1.6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff })); m.position.set(x, .8, GOAL_Z); scene.add(m); }
 
   /* ---------- boards ---------- */
   const boardT = canvasTex(4096, 64, (g, w, h) => {
     const items = [['SEVEN SHOTS', '#ff5436', '#fff'], ['A NEW QUIZ EVERY NIGHT', '#fff', '#0e2027'], ['FREE TO PLAY', '#0f4a52', '#fff'], ['SAY WHAT NOBODY ELSE SAYS', '#ffd257', '#0e2027']];
     items.forEach(([s, bg, fg], i) => { g.fillStyle = bg; g.fillRect(i * w / 4, 0, w / 4, h); g.fillStyle = fg; g.font = '800 50px "Saira Extra Condensed", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, (i + .5) * w / 4, h / 2 + 3); });
   }, true);
-  const boardM = new THREE.MeshBasicMaterial({ map: boardT });
+  const boardM = new THREE.MeshBasicMaterial({ map: boardT }); boardM.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nvec2 led=fract(vMapUv*vec2(1600.,24.))-.5;float px=1.-clamp(length(fwidth(vMapUv*vec2(1600.,24.)))*1.2,0.,1.);diffuseColor.rgb*=mix(1.,1.45*smoothstep(.55,.2,length(led)),px);'); };
   const board = (x, z, w, ry) => { const g = new THREE.PlaneGeometry(w, .95); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 60.8); const m = new THREE.Mesh(g, boardM); m.position.set(x, .5, z); m.rotation.y = ry; scene.add(m); };
   board(0, -17, 70, 0); board(-38, 38, 108, Math.PI / 2); board(38, 38, 108, -Math.PI / 2); board(0, 98, 70, Math.PI);
 
@@ -212,7 +250,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     }
     g.putImageData(im, 0, 0);
   });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), new THREE.MeshStandardMaterial({ map: ballT, roughness: .38, emissive: 0xff5a20, emissiveIntensity: 0 }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), new THREE.MeshStandardMaterial({ map: ballT, bumpMap: ballT, bumpScale: .6, roughness: .34, envMapIntensity: 1, emissive: 0xff5a20, emissiveIntensity: 0 }));
   ball.castShadow = true; scene.add(ball);
   const fireball = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: 0xff7a30, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false })); fireball.scale.set(1.5, 1.5, 1); scene.add(fireball);
 
@@ -254,50 +292,19 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   }
   const hero = figure({ shirt: 0xff5436, trim: 0xffffff, shorts: 0x10252c, sock: 0xff5436, skin: 0x9c5f3c, hair: 0x15100e, num: '7' });
   const keep = figure({ shirt: 0x19b3a6, trim: 0x0c3f45, shorts: 0x0c3f45, sock: 0x19b3a6, skin: 0xd9a07a, hair: 0x4a2b18, gloves: 0xfff27a });
-  // The players people see are rigged human models (Microsoft Rocketbox, MIT licence, see models/LICENSE.txt).
-  // The simple figures above stay as invisible puppets: every frame the real skeleton copies their joints.
-  const texL = new THREE.TextureLoader(), here = f => new URL('./models/' + f, import.meta.url).href;
-  const tex = async (f, colour) => { const t = await texL.loadAsync(here(f)); t.flipY = false; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const people = [];
-  async function human(fig, name, hair) {
-    const [g, body, bodyN, head, headN, hairT] = await Promise.all([new GLTFLoader().loadAsync(here(name + '.glb')), tex(name + '-body.webp', 1), tex(name + '-body-n.webp'), tex(name + '-head.webp', 1), tex(name + '-head-n.webp'), hair ? tex(name + '-hair.webp', 1) : null]);
-    const M = {
-      body: new THREE.MeshStandardMaterial({ map: body, normalMap: bodyN, roughness: .78 }), head: new THREE.MeshStandardMaterial({ map: head, normalMap: headN, roughness: .62 }),
-      opacity: hairT && new THREE.MeshStandardMaterial({ map: hairT, alphaTest: .35, side: THREE.DoubleSide, roughness: .9 }),
-    };
-    const root = g.scene; root.rotation.y = Math.PI; root.scale.setScalar(1.07); root.updateMatrixWorld(true);
-    root.traverse(o => { if (o.isMesh) { o.material = M[/head/.test(o.material.name) ? 'head' : /opacity/.test(o.material.name) ? 'opacity' : 'body']; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
-    const B = {}; root.traverse(o => { if (o.isBone) B[o.name.replace(/^Bip01_?/, '').replace(/_/g, '')] = o; });
-    const wp = o => o.getWorldPosition(V(0, 0, 0)), wq = o => o.getWorldQuaternion(new THREE.Quaternion()), down = V(0, -1, 0);
-    const list = [], add = (n, src, src2, k, al) => { const b = B[n]; if (!b) return; list.push({ b, src, src2, k, rest: al ? al.clone().multiply(wq(b)) : wq(b), q: new THREE.Quaternion() }); };
-    const toDown = (a, b) => new THREE.Quaternion().setFromUnitVectors(wp(B[b]).sub(wp(B[a])).normalize(), down);
-    add('Pelvis', fig.body); add('Spine', fig.body, fig.chest, .3); add('Spine1', fig.body, fig.chest, .65); add('Spine2', fig.chest); add('Neck', fig.chest, fig.head, .4); add('Head', fig.head);
-    for (const [s, J] of [['L', fig.L], ['R', fig.R]]) {
-      const ua = toDown(s + 'UpperArm', s + 'Forearm'), fa = toDown(s + 'Forearm', s + 'Hand'), th = toDown(s + 'Thigh', s + 'Calf'), ca = toDown(s + 'Calf', s + 'Foot');
-      add(s + 'Clavicle', fig.chest, J.arm, .16); add(s + 'UpperArm', J.arm, null, 0, ua); add(s + 'Forearm', J.el, null, 0, fa); add(s + 'Hand', J.el, null, 0, fa);
-      add(s + 'Thigh', J.leg, null, 0, th); add(s + 'Calf', J.kn, null, 0, ca); add(s + 'Foot', J.kn); list[list.length - 1].toe = J;
-    }
-    const byBone = new Map(list.map(o => [o.b, o])), pel = B.Pelvis, hold = pel.parent, holdQ = wq(hold), q = new THREE.Quaternion(), e = new THREE.Euler(), v = V(0, 0, 0);
-    // fingers relax a little instead of staying flat
-    root.traverse(o => { if (o.isBone && /Finger[1-4]/.test(o.name)) o.rotateZ(name === 'keeper' ? -.12 : -.35); });
-    fig.root.traverse(o => { if (o.isMesh) o.visible = false; }); scene.add(root);
-    people.push(() => {
-      fig.root.updateMatrixWorld(true); root.visible = fig.root.visible;
-      for (const o of list) {
-        o.src.getWorldQuaternion(o.q); if (o.src2) o.q.slerp(o.src2.getWorldQuaternion(q), o.k);
-        if (o.toe) { o.toe.kn.localToWorld(v.set(0, -.42, 0)); o.q.multiply(q.setFromEuler(e.set(-.75 * clamp((v.y - .12) / .4), 0, 0))); } // toes point when the boot leaves the ground
-        o.q.multiply(o.rest); const up = byBone.get(o.b.parent); o.b.quaternion.copy((up ? q.copy(up.q) : q.copy(holdQ)).invert().multiply(o.q));
-      }
-      pel.position.copy(hold.worldToLocal(fig.body.getWorldPosition(v)));
-    });
-  }
-  const ready = Promise.all([human(hero, 'striker', true), human(keep, 'keeper')]).catch(e => { console.warn('Player models did not load, using the simple ones:', e); });
+  // The people on screen are real rigged models; the simple figures above are invisible puppets that drive them (see people.js).
+  let L = null; const cast = createPeople(scene, U.t); let H = null, K = null, party = look.party || DEFAULT_LOOK.party;
+  const keeperLook = (mine = {}) => { const m = { ...DEFAULT_LOOK, ...mine }, col = ['#12b5a2', '#f2b705', '#8a4dff', '#f5f7fa'], far = h => Math.min(...[m.c1, m.c2].map(c => { const a = C(c), b = C(h); return Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b); })), c = col.sort((a, b) => far(b) - far(a))[0]; return { ...DEFAULT_LOOK, face: m.face === 'crop' ? 'blond' : 'crop', pattern: 'fade', c1: c, c2: '#10131a', shorts: '#10131a', socks: c, trim: '#10131a', boots: '#f5f7fa', name: 'KEEPER', num: '1' }; };
+  const wear = l => { const m = { ...DEFAULT_LOOK, ...l }; party = m.party; club.value.set(m.c1); club2.value.set(m.c2); if (L) L.club.value.set(m.c1).convertLinearToSRGB(); Object.assign(info, { name: m.name, num: m.num, c1: m.c1, c2: m.c2 }); };
+  wear(look);
+  const ready = Promise.all([cast.person(hero, { ...DEFAULT_LOOK, ...look }), cast.person(keep, keeperLook(look), { gloves: '#f4ff52' })]).then(([a, b]) => { H = a; K = b; }).catch(e => { console.warn('Player models did not load, using the simple ones:', e); });
+  const dress = async l => { wear(l); await Promise.all([H?.dress(l), K?.dress(keeperLook(l))]); };
   // pose: [left thigh, left knee, right thigh, right knee, left arm, left elbow, right arm, right elbow, arm spread, chest lean]
-  const pose = (f, [lt, lk, rt, rk, la, le, ra, re, sp, ch]) => {
+  const pose = (f, [lt, lk, rt, rk, la, le, ra, re, sp, ch, py = 0, cy = 0, cz = 0]) => {
     f.L.leg.rotation.x = lt; f.L.kn.rotation.x = -lk; f.R.leg.rotation.x = rt; f.R.kn.rotation.x = -rk;
-    f.L.arm.rotation.set(la, 0, -sp); f.L.el.rotation.x = le; f.R.arm.rotation.set(ra, 0, sp); f.R.el.rotation.x = re; f.chest.rotation.x = -ch;
+    f.L.arm.rotation.set(la, 0, -sp); f.L.el.rotation.x = le; f.R.arm.rotation.set(ra, 0, sp); f.R.el.rotation.x = re; f.chest.rotation.set(-ch, cy, cz); f.body.rotation.y = py;
   };
-  const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+  const mix = (a, b, t) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => lerp(a[i] || 0, b[i] || 0, t));
   const P = {
     stand: [.05, .1, -.05, .1, .1, .3, -.1, .3, .22, .04],
     back: [.35, .35, -1.05, 1.5, .9, .5, -.9, .5, .5, .2],
@@ -375,36 +382,45 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   const tmpV = V(0, 0, 0), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S1 = V(1, 1, 1);
 
   /* ---------- post ---------- */
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 2 }));
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), .5, .55, .86); composer.addPass(bloom);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
+  // The picture first, then a lens: things away from the point of focus go soft, bright lights bloom into discs.
+  const shotRT = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }); shotRT.depthTexture = new THREE.DepthTexture(2, 2); shotRT.depthTexture.type = THREE.UnsignedIntType;
+  const FU = { a: { value: shotRT.texture }, z: { value: shotRT.depthTexture }, near: { value: .1 }, far: { value: 900 }, focus: { value: 5 }, amt: { value: 0 }, px: { value: new THREE.Vector2() } };
+  const focusQ = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: FU, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `uniform sampler2D a,z;uniform float near,far,focus,amt;uniform vec2 px;varying vec2 u;
+      float dep(vec2 p){float d=texture2D(z,p).x;return near*far/(far-d*(far-near));}float coc(float d){return clamp(abs(1./d-1./focus)*focus*amt,0.,1.)*step(d,300.)*step(.001,amt);}
+      void main(){vec3 c=texture2D(a,u).rgb;if(amt<.01){gl_FragColor=vec4(c,1.);return;}float d0=dep(u),c0=coc(d0);vec3 s=c;float w=1.;float an=fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.23)))*43758.5)*6.283;
+      for(int i=1;i<${small ? 11 : 23};i++){float r=sqrt(float(i)/${small ? '11.' : '23.'});float g=float(i)*2.39996+an*.15;vec2 q=u+vec2(cos(g),sin(g))*r*px*13.;float d=dep(q),k=coc(d);float t=d<d0-.2?smoothstep(r-.12,r+.12,k):smoothstep(r-.12,r+.12,min(k,c0+.02));vec3 v=texture2D(a,q).rgb;float b=t*(1.+max(0.,dot(v,vec3(.33))-1.)*.8);s+=v*b;w+=b;}
+      gl_FragColor=vec4(s/w,1.);}` }));
+  const shotPass = { enabled: true, needsSwap: true, clear: false, renderToScreen: false, setSize(w, h) { shotRT.setSize(w, h); FU.px.value.set(1 / h * h / w, 1 / h); }, render(rd, write) { rd.setRenderTarget(shotRT); rd.clear(); rd.render(scene, camera); rd.setRenderTarget(this.renderToScreen ? null : write); focusQ.render(rd); }, dispose() { } };
+  composer.addPass(shotPass); let soft = 0;
+  const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), .22, .55, 1.0); composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const lens = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, t: U.t, warp: { value: 0 }, wipe: { value: 0 }, flash: { value: 0 }, asp: { value: 1 }, dim: { value: 0 }, mono: { value: 0 } },
+    uniforms: { tDiffuse: { value: null }, club: { value: C('#e8392b').convertLinearToSRGB() }, t: U.t, warp: { value: 0 }, wipe: { value: 0 }, flash: { value: 0 }, asp: { value: 1 }, dim: { value: 0 }, mono: { value: 0 } },
     vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D tDiffuse;uniform float t,warp,wipe,flash,asp,dim,mono;varying vec2 u;
+    fragmentShader: `uniform sampler2D tDiffuse;uniform vec3 club;uniform float t,warp,wipe,flash,asp,dim,mono;varying vec2 u;
       float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
       vec4 hex(vec2 p){vec2 s=vec2(1.,1.7320508);vec4 c=floor(vec4(p,p-vec2(.5,.8660254))/s.xyxy)+.5;vec4 g=vec4(p-c.xy*s,p-(c.zw+.5)*s);return dot(g.xy,g.xy)<dot(g.zw,g.zw)?vec4(g.xy,c.xy):vec4(g.zw,c.zw+.5);}
       void main(){vec2 d=u-.5;float r=length(d*vec2(asp,1.));vec3 c;
         if(warp>.003){vec3 a=vec3(0.);for(int i=0;i<10;i++){float k=1.-warp*.24*r*(float(i)+h(u+t))/10.;a+=vec3(texture2D(tDiffuse,.5+d*k*(1.+warp*.02)).r,texture2D(tDiffuse,.5+d*k).g,texture2D(tDiffuse,.5+d*k*(1.-warp*.02)).b);}c=a/10.;}
         else c=texture2D(tDiffuse,u).rgb;
-        c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*vec3(.82,.93,1.),mono);
+        c=mix(c,vec3(dot(c,vec3(.3,.59,.11)))*vec3(.82,.93,1.),mono);float lu=dot(c,vec3(.3,.59,.11));c=mix(vec3(lu),c,1.08);c+=mix(vec3(-.006,.002,.016),vec3(.014,.005,-.010),smoothstep(.15,.75,lu));c=mix(c,c*c*(3.-2.*c),.22);
         c*=1.-.34*smoothstep(.45,1.15,r);c*=1.-dim*(.3+.55*smoothstep(.25,1.,u.y));
-        c+=(h(u*917.+t)-.5)*.022;c+=flash*vec3(1.,.95,.86);
+        c+=(h(u*917.+t)-.5)*.016;c+=flash*vec3(1.,.95,.86);
         if(wipe>.001&&wipe<1.999){vec2 q=vec2(u.x*asp,u.y)*5.2;vec4 g=hex(q);vec2 id=g.zw;vec2 cc=id*vec2(1.,1.7320508)/5.2;float e=(cc.x/asp*.7+cc.y*.3);
           float w=wipe<1.?wipe:2.-wipe;float at=wipe<1.?e:1.-e;float p=clamp((w*1.75-at*.75)/1.,0.,1.);p=p*p*(3.-2.*p);
           vec2 a=abs(g.xy);float dh=max(dot(a,vec2(.5,.8660254)),a.x);float lim=p*.52;
-          if(dh<lim){float k=h(id+3.);vec3 pc=k<.24?vec3(.055,.125,.15):k<.42?vec3(1.,.33,.21):vec3(.97,.97,.95);float sh=1.-.16*smoothstep(-.4,.5,g.x+g.y*-1.);c=pc*sh;if(dh>lim-.018)c=vec3(.05,.1,.12);}}
+          if(dh<lim){float k=h(id+3.);vec3 pc=k<.24?vec3(.055,.125,.15):k<.42?club:vec3(.97,.97,.95);float sh=1.-.16*smoothstep(-.4,.5,g.x+g.y*-1.);c=pc*sh;if(dh>lim-.018)c=vec3(.05,.1,.12);}}
         gl_FragColor=vec4(c,1.);}`,
   });
   composer.addPass(lens);
-  const L = lens.uniforms;
+  L = lens.uniforms; L.club.value.copy(club.value).convertLinearToSRGB();
 
   /* ---------- clock and tweens ---------- */
-  let T = 0, ts = 1, tsGoal = 1, tweens = [], rush = false, ticks = null;
+  let hx = 0, hz = 0, T = 0, ts = 1, tsGoal = 1, tweens = [], rush = false, ticks = null;
   const tw = (dur, fn = () => {}, e = ease.lin) => new Promise(res => { tweens.push({ t: 0, dur: Math.max(dur, .001), fn, e, res }); fn(0, 0); });
   const hyp = { v: .12, base: .12 };
-  let shake = 0, nightGoal = 0, night = 0;
+  let celebrating = false, shake = 0, nightGoal = 0, night = 0;
 
   /* ---------- camera ---------- */
   const cam = { p: V(4, 2, 6), l: V(0, 1, -4), f: 40, roll: 0, fn: null };
@@ -415,31 +431,52 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   const qCam = () => portrait() ? { p: V(.55, 1.25, 6.6), l: V(.05, 2.7, -11), f: 40 } : { p: V(1.25, .95, 6.2), l: V(.35, 3.0, -11), f: 39 };
 
   /* ---------- poses that loop ---------- */
-  let mode = 'home', keeperIdle = true;
+  let mode = 'home', keeperIdle = true, spin = .25, spinTo = .25;
   const place = () => { hero.root.position.set(-1.15, 0, 1.35); hero.root.rotation.set(0, -.35, 0); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .92; pose(hero, P.stand); ball.position.copy(SPOT); ball.rotation.set(.4, .3, 0); keep.root.position.set(0, 0, GOAL_Z + .35); keep.root.rotation.set(0, Math.PI, 0); keep.body.rotation.set(0, 0, 0); keep.body.position.y = .92; keeperIdle = true; quench(); furrow.visible = false; cl.forEach(c => { c.on = 0; c.p.y = -9; }); keepTurn++; keep.root.position.y = 0; ball.material.emissiveIntensity = 0; fireball.material.opacity = 0; tU.a.value = 0; trailP.forEach(p => p.copy(ball.position)); };
   const idle = () => {
     if (keeperIdle) { const b = Math.sin(T * 3.1); pose(keep, P.ready); keep.body.position.y = .8 + b * .035; keep.root.position.x = Math.sin(T * .9) * .32; keep.L.arm.rotation.z = -.75 - b * .12; keep.R.arm.rotation.z = .75 + b * .12; }
     if (mode === 'home') {
       const per = .66, k = (T % per) / per, side = Math.floor(T / per) % 2, near = Math.max(0, 1 - Math.min(k, 1 - k) * 3.6), h = .93 + k * (1 - k) * .85;
-      const q = P.stand.slice(); if (side) { q[2] = -.05 + 1.5 * near; q[3] = .1 + 1.45 * near; } else { q[0] = -.05 + 1.5 * near; q[1] = .1 + 1.45 * near; } q[8] = .5 + .15 * Math.sin(T * 3); q[4] = .4; q[6] = .4; q[9] = .12;
+      const q = P.stand.slice(); if (side) { q[2] = -.05 + 1.5 * near; q[3] = .1 + 1.45 * near; } else { q[0] = -.05 + 1.5 * near; q[1] = .1 + 1.45 * near; } const sw = Math.sin(T / per * Math.PI); q[8] = .34 + .07 * Math.sin(T * 3); q[4] = .25 + sw * .35; q[6] = .25 - sw * .35; q[5] = q[7] = .75; q[9] = .10 + .05 * near; q[10] = sw * .12; q[11] = -sw * .16; q[12] = sw * .05;
       pose(hero, q); hero.body.position.y = .9 + near * .02; hero.root.rotation.y = -2.75; hero.head.rotation.x = -.45;
       const f = V(0, 0, -1).applyAxisAngle(V(0, 1, 0), hero.root.rotation.y), sx = V(1, 0, 0).applyAxisAngle(V(0, 1, 0), hero.root.rotation.y);
       ball.position.copy(hero.root.position).addScaledVector(f, .47).addScaledVector(sx, lerp(side ? .1 : -.1, side ? -.1 : .1, k)); ball.position.y = h + .16; ball.rotation.x += .05; trailP.forEach(p => p.copy(ball.position));
-    } else hero.head.rotation.x = 0;
+    } else if (mode === 'locker') { spin += (spinTo - spin) * .12; hero.root.position.set(0, 0, 1.2); hero.root.rotation.set(0, Math.PI + spin, 0); ball.position.set(.62, R, 1.5); trailP.forEach(p => p.copy(ball.position)); hero.head.rotation.x = 0; }
+    else hero.head.rotation.x = 0;
+    lockerZoom += (lockerGoal - lockerZoom) * .09;
     if (mode === 'ask') { const b = Math.sin(T * 2.2); hero.body.position.y = .915 + b * .008; hero.L.arm.rotation.x = .1 + b * .05; hero.R.arm.rotation.x = -.1 - b * .05; hero.chest.rotation.x = -.04 - b * .015; }
   };
   const homeCam = () => { const a = .28 + Math.sin(T * .11) * .5, c = hero.root.position; const wide = !portrait(); cam.p.set(c.x + Math.sin(a) * 4.9, 1.05 + Math.sin(T * .17) * .25, c.z + Math.cos(a) * 4.9); const rt = V(Math.cos(a), 0, -Math.sin(a)); cam.l.copy(c).add(V(0, wide ? 1.35 : -.42, 0)).addScaledVector(rt, wide ? -1.25 : 0); cam.f = wide ? 40 : 42; cam.roll = 0; };
 
+  const lockerCam = () => { const wide = !portrait(), z = lockerZoom; cam.p.set(Math.sin(T * .2) * .12, lerp(1.0, 1.55, z), 1.2 + lerp(wide ? 4.4 : 5.4, wide ? 1.7 : 2.0, z)); cam.l.set(wide ? lerp(-.95, -.34, z) : 0, lerp(wide ? .98 : .30, wide ? 1.60 : 1.42, z), 1.2); cam.f = 32; cam.roll = 0; }; let lockerZoom = 0, lockerGoal = 0;
+
   /* ---------- the finishes ---------- */
   const bez = (a, b, c, d) => t => { const u = 1 - t; return V(0, 0, 0).addScaledVector(a, u * u * u).addScaledVector(b, 3 * u * u * t).addScaledVector(c, 3 * u * t * t).addScaledVector(d, t * t * t); };
-  const runUp = async (dur, from = V(-1.15, 0, 1.35), to = V(-.27, 0, .28)) => {
-    hero.root.rotation.y = -.62;
-    const back = from.clone().add(V(-1.0, 0, 1.5));
-    await tw(dur, k => { const p = k * Math.PI * 4.5, s = Math.sin(p); hero.root.position.lerpVectors(back, to, k); hero.body.position.y = .9 + Math.abs(Math.cos(p)) * .06; pose(hero, [s * .95, .35 + Math.max(0, -s) * 1.3, -s * .95, .35 + Math.max(0, s) * 1.3, -s * .9, 1.2, s * .9, 1.2, .18, .2]); });
-    hero.root.rotation.y = -.35;
-    await tw(.13, k => pose(hero, mix(P.stand, P.back, k)), ease.out);
+  const curve = keys => t => { // smooth path through [time, values]
+    let i = 0; while (i < keys.length - 2 && t > keys[i + 1][0]) i++; const [t0, a] = keys[i], [t1, b] = keys[i + 1], h = t1 - t0, u = clamp((t - t0) / h), z = keys[i - 1], w = keys[i + 2], u2 = u * u, u3 = u2 * u;
+    return a.map((x, n) => { const m0 = z ? (b[n] - z[1][n]) / (t1 - z[0]) : 0, m1 = w ? (w[1][n] - x) / (w[0] - t0) : 0; return (2 * u3 - 3 * u2 + 1) * x + (u3 - 2 * u2 + u) * h * m0 + (3 * u2 - 2 * u3) * b[n] + (u3 - u2) * h * m1; }); };
+  // The kick: last stride, planted foot, hips open, contact at .30, wrap across the body, back to balance.
+  const KICK = curve([
+    [0, [-.55, .5, .75, 1.0, .8, .9, -.8, .9, .35, .14, .05, -.10, 0]],
+    [.17, [.50, .42, -.85, 1.35, 1.05, .35, -1.0, .55, .95, -.10, -.50, .42, .10]],
+    [.24, [.22, .38, -.45, 1.65, .60, .30, -.75, .50, 1.0, .06, -.28, .28, .12]],
+    [.30, [.02, .30, .48, .42, .05, .35, -.15, .50, .95, .26, .12, -.05, .12]],
+    [.40, [-.22, .22, 1.28, .10, -.55, .50, .55, .55, .85, .38, .42, -.38, .06]],
+    [.54, [-.20, .28, 1.32, .55, -.70, .70, .75, .70, .60, .28, .40, -.35, 0]],
+    [.80, [.12, .30, .25, .55, -.10, .55, .15, .55, .30, .12, .12, -.08, 0]],
+    [1.05, [.05, .1, -.05, .1, .1, .3, -.1, .3, .22, .04, 0, 0, 0]],
+  ]);
+  const kickPose = t => { const p = KICK(t), leg = (th, kn) => .43 * Math.cos(th) + .425 * Math.cos(th - kn) + .06; pose(hero, p); hero.body.position.y = Math.max(leg(p[0], p[1]), leg(p[2], p[3])) - .005; };
+  let kickAt = null; const PLANT = V(-.29, 0, .22);
+  { // stand him where the instep of the striking boot lands exactly on the back of the ball
+    hero.root.position.copy(PLANT); hero.root.rotation.set(0, -.42, 0); hero.body.rotation.set(0, 0, 0); kickPose(.30); hero.root.updateMatrixWorld(true);
+    const f = hero.R.kn.localToWorld(V(0, -.42, -.16)); PLANT.x += .0 - f.x; PLANT.z += .15 - f.z; }
+  const runUp = async (dur, stop = .30) => {
+    const from = V(-2.75, 0, 3.55), yaw = -.655, path = from.distanceTo(PLANT); celebrating = false; hero.body.rotation.set(0, 0, 0); hero.root.rotation.y = yaw; H?.play('run', { fade: .001, rate: path / (dur + .30) / 6.0, at: .15 }); dur += .12;
+    const near = dur / (dur + .24); let let_go = false; await tw(dur, k => { hero.root.position.lerpVectors(from, PLANT, k * near); if (k > .82 && !let_go) { let_go = true; kickPose(0); H?.puppet(.14); } });
+    await tw(stop, (k, raw) => { const t = raw * stop; kickPose(t); hero.root.position.lerpVectors(from, PLANT, Math.min(1, near + (1 - near) * ease.out(clamp(t / .19)))); hero.root.rotation.y = lerp(yaw, -.42, ease.io(clamp(t / .3))); }); kickAt = stop;
   };
-  const follow = () => { tw(.16, k => pose(hero, mix(P.strike, P.through, k)), ease.out).then(() => tw(.5, k => pose(hero, mix(P.through, P.stand, k)), ease.io)); };
+  const follow = () => { const a = kickAt ?? .3, p0 = hero.root.position.clone(); tw(1.05 - a, (k, raw) => { const t = a + raw * (1.05 - a); if (mode !== 'shot' || celebrating) return; kickPose(t); hero.root.position.set(p0.x + .30 * ease.out(raw), 0, p0.z - .42 * ease.out(raw)); }).then(() => { if (mode === 'shot' && !celebrating) H?.play('breathe', { fade: .35 }); }); };
   let keepTurn = 0;
   const dive = (dir, y, dur, reach = 1) => { // dir +1 = towards +x
     keeperIdle = false; const x0 = keep.root.position.x, turn = ++keepTurn;
@@ -460,8 +497,8 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     hyp.v = .45 + tier * .13; shake = .15 + tier * .09; if (!calm) L.flash.value = .06 + tier * .035; on('goal', tier); pop(40 + tier * 60);
     emit(20 + tier * 16, p, { sp: 2 + tier, life: .7, size: .09, col: tier > 3 ? ['#ffd257', '#ff5436', '#fff'] : ['#fff', '#ffe9b0'], g: -4 });
   };
-  const celebrate = (dur = 1.5) => { hero.root.position.y = 0; const s = hero.root.position.clone(), r0 = hero.root.rotation.y; return tw(dur, k => { const p = k * 13, q = Math.sin(p); hero.root.rotation.y = lerp(r0, -2.6, clamp(k * 3)); hero.root.position.set(s.x - k * 1.3, 0, s.z + k * 1.9); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .92 + Math.abs(q) * .13; pose(hero, mix([q * .8, .5 + Math.max(0, -q), -q * .8, .5 + Math.max(0, q), 1, 1, 1, 1, .3, 0], P.joy, clamp(k * 3) * .72)); }); };
-  const celebCam = () => { cut(V(1.5, .75, 3.9), V(-1.0, 1.15, .6), 42); let k = 0; cam.fn = dt => { k += dt; cam.p.set(1.5 - k * .5, .75 + k * .12, 3.9 + k * .45); cam.l.set(hero.root.position.x + .35, 1.15, hero.root.position.z); }; };
+  const celebrate = () => { celebrating = true; hero.root.position.set(-.75, 0, 1.15); hero.root.rotation.set(0, -2.72, 0); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .92; pose(hero, P.stand); if (H) { H.play(party, { fade: .001, at: 0 }); H.shout = 0; tw(2.6, (k, raw) => { H.shout = clamp(Math.sin(raw * 9) * 1.4) * (1 - raw * .4); }).then(() => { H.shout = 0; }); } };
+  const celebCam = () => { const side = portrait() ? 0 : .62; let k = 0; const at = V(-.75, 0, 1.15); cut(V(.9, .6, 4.3), V(at.x + side, 1.15, at.z), 40); cam.fn = dt => { k += dt; const a = .42 + Math.sin(k * .32) * .55, d = 3.5 + Math.min(1, k * .3) * .5; cam.p.set(at.x + Math.sin(a) * d + Math.sin(k * 1.7) * .012, .55 + k * .06 + Math.sin(k * 2.3) * .010, at.z + Math.cos(a) * d); cam.l.set(at.x + side * Math.cos(a), portrait() ? .78 : 1.12, at.z - side * Math.sin(a)); }; };
   const chaseCam = (off, look = .35) => (p, k) => { cam.fn = null; cam.p.set(p.x * .82 + off.x, Math.max(.35, p.y + off.y), p.z + off.z); cam.l.set(p.x * look, 1.1 * (1 - look) + p.y * look, GOAL_Z - 2); };
 
   // Overhead kick keyframes: [time, lean back, hip height, pose]. A smooth curve runs through all of them, so nothing stops between poses.
@@ -492,6 +529,8 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     return tw(.7, k => { const e = ease.out(k); pose(keep, mix(P.dive, [.9, .5, 1.2, .4, 1.6, .2, 1.6, .2, .9, .5], clamp(k * 3))); keep.root.position.set(lerp(x, x - .5, e), Math.max(0, lerp(y, .25, k) + Math.sin(k * 3.14) * .55), lerp(z, NZ + .75, e)); keep.body.rotation.z = lerp(rz, rz * .35, e); keep.body.rotation.x = 1.1 * e; }).then(() => { const y1 = keep.root.position.y, b0 = keep.body.position.y, r1 = keep.body.rotation.z, a = [.9, .5, 1.2, .4, 1.6, .2, 1.6, .2, .9, .5]; return tw(.4, k => { pose(keep, mix(a, [1.15, .35, 1.3, .7, .35, .5, .3, .5, .45, .3], k)); keep.root.position.y = lerp(y1, 0, k); keep.body.position.y = lerp(b0, .2, k); keep.body.rotation.set(lerp(1.1, .3, k), 0, lerp(r1, .1, k)); }, ease.in); });
   };
 
+  const sulk = () => { H?.puppet(.001); hero.body.rotation.set(0, 0, 0); hero.body.position.y = .9; tw(.8).then(() => { if (mode === 'shot') H?.play(['angry', 'headscratch', 'shrug'][Math.random() * 3 | 0], { fade: .5 }); }); };
+
   const F = {
     async 1() { // rolled in while the keeper goes the wrong way
       cut(V(-5.7, .42, -7.6), V(-.4, .75, 0), 36); await runUp(.62); strike(1); follow(); dive(1, .35, .8);
@@ -505,14 +544,14 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       goalMoment(ball.position, 2);
     },
     async 3() { // curler round the keeper
-      cut(V(1.6, .5, 2.4), V(-.5, 1, -8), 44); await runUp(.6); ts = tsGoal = .5; strike(3); follow(); await tw(.07); tsGoal = 1; blaze(.55, ['#e08a10', '#fff0a0'], 6); stamp(SPOT, '#ffe08a', 1.7); dig(SPOT, 26, V(0, 0, 1), 3);
+      cut(V(1.6, .5, 2.4), V(-.5, 1, -8), 44); await runUp(.6); ts = tsGoal = .5; strike(3); follow(); tsGoal = 1; blaze(.55, ['#e08a10', '#fff0a0'], 6); stamp(SPOT, '#ffe08a', 1.7); dig(SPOT, 26, V(0, 0, 1), 3);
       dive(-1, .75, .8, .92); tU.col.value.set('#ffd257'); tU.a.value = 1; const dress = spray(.16, '#ffe9a8', 0);
       const path = bez(SPOT, V(-4.4, 1.6, -3.4), V(-6.1, 3.7, -8), V(-3.0, 1.75, NZ + .75));
       await flight(path, .98, { spin: 26, fx: dress, chase: (p, k) => { chaseCam(V(.9, .3, 2.5), .62)(p, k); cam.roll = Math.sin(k * 3.1) * -.2; warp(.5 * Math.sin(k * 3.1)); if (k > .72) tsGoal = .32; } });
       warp(0); cut(V(-1.4, 1.1, -14.6), V(-2.2, 1.6, -9), 52); goalMoment(ball.position, 3); quench(); await tw(.42); tsGoal = 1;
     },
     async 4() { // knuckleball in off the bar
-      cut(V(-2.6, .28, .9), V(.1, .5, -.1), 40); await runUp(.55); ts = tsGoal = .16; strike(4); warp(.7); tw(.12, k => { cam.p.set(lerp(-2.6, -2.1, k), .28, lerp(.9, 1.0, k)); cam.l.set(lerp(.1, .15, k), lerp(.5, .42, k), lerp(-.1, -.3, k)); }); await tw(.12, k => pose(hero, mix(P.back, P.strike, k)));
+      cut(V(-2.6, .28, .9), V(.1, .5, -.1), 40); await runUp(.55, .2); ts = tsGoal = .16; strike(4); warp(.7); tw(.12, k => { cam.p.set(lerp(-2.6, -2.1, k), .28, lerp(.9, 1.0, k)); cam.l.set(lerp(.1, .15, k), lerp(.5, .42, k), lerp(-.1, -.3, k)); }); await tw(.1, k => kickPose(.2 + .1 * k)); kickAt = .3;
       follow(); tsGoal = 1; blaze(.9, ['#1668ff', '#c8fbff'], 8); blast.color.set(0x3aa0ff); blast.intensity = 10; stamp(SPOT, '#aef4ff', 3); dig(SPOT, 60, V(0, 0, 1), 4.2); dive(1, 1.05, .72, 1); tU.col.value.set('#5fc8ff'); tU.a.value = .5; const dress = spray(.12, '#c8fbff', 4);
       const hit = V(2.5, BAR - .19, GOAL_Z + .06);
       await flight(bez(SPOT, V(.7, 2.0, -3.5), V(1.6, 3.4, -8), hit), .72, { spin: 1.5, wob: .55, fx: (p, k) => { dress(p, k); blast.position.copy(p); }, chase: (p, k) => { chaseCam(V(-.5, .12, 1.7), .7)(p, k); warp(.55 + k * .4); shake = .05; if (k > .8) tsGoal = .14; } });
@@ -521,7 +560,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       await flight(bez(hit, V(2.55, 1.5, -11.5), V(2.6, .5, -11.9), V(2.6, .3, NZ + .3)), .2, { spin: 20 }); goalMoment(ball.position, 4); quench(); blast.intensity = 0; blast.color.set(0xff6a30); await tw(.12); tsGoal = 1;
     },
     async 5() { // overhead kick: one continuous move, with the ball timed to arrive exactly where the boot does
-      hero.root.rotation.set(0, Math.PI, 0); hero.root.position.set(-.1, 0, -.35); keeperIdle = true;
+      H?.puppet(.001); celebrating = false; hero.root.rotation.set(0, Math.PI, 0); hero.root.position.set(-.1, 0, -.35); keeperIdle = true;
       const hit = .88, end = 1.3, up = .08;
       overPose(hit); hero.root.updateMatrixWorld(true); const meet = hero.R.kn.localToWorld(V(0, -.4, -.24)); overPose(0);
       const vy = (meet.y - R) / (hit - up) + 4.9 * (hit - up), eye = V(0, 0, 0), look = V(0, 0, 0);
@@ -550,12 +589,12 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       await flight(bez(SPOT, V(.5, .7, -4), V(1, 1.1, -8), at), .56, { chase: chaseCam(V(-.2, .4, 2.3), .5) });
       on('save'); shake = .2; emit(16, at, { sp: 2, life: .4, size: .07, col: ['#fff27a', '#fff'] }); hyp.v = .0; cut(V(-1.2, 1.1, -6.6), V(1.2, .8, -10.6), 42);
       await tw(.5, k => { const w = keep.root.position; ball.position.set(w.x + 1.25 * .75, .75 - .4 * k + w.y * .3, GOAL_Z + .8); });
-      cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); hero.head.rotation.x = -.4; await tw(.8, k => { hero.body.position.y = .92 - .05 * k; }); hero.head.rotation.x = 0;
+      cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); celebrating = true; hero.root.position.set(-.35, 0, .2); hero.root.rotation.set(0, -2.5, 0); pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); hero.head.rotation.x = -.4; sulk(); await tw(.95, k => { hero.body.position.y = .92 - .05 * k; }); hero.head.rotation.x = 0;
     },
     async over() { // out of time, over the bar
       cut(V(-1.4, .5, 3.2), V(0, 1.2, -9), 42); await runUp(.45); strike(2); follow(); keeperIdle = true;
       await flight(bez(SPOT, V(.4, 3, -4), V(1.2, 6.5, -9), V(2.2, 10, -26)), .95, { chase: (p, k) => { cam.l.lerp(p, .22); cam.p.z = lerp(3.2, 1.6, k); } });
-      on('save'); hyp.v = 0; ball.position.y = -5; cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); hero.root.rotation.y = -2.5; pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); await tw(.8);
+      on('save'); hyp.v = 0; ball.position.y = -5; cut(V(1.0, 1.0, 3.2), V(-.35, 1.2, .2), 40); celebrating = true; hero.root.position.set(-.35, 0, .2); hero.root.rotation.set(0, -2.5, 0); pose(hero, [.1, .2, -.1, .2, 2.75, 2.05, 2.75, 2.05, .62, .22]); sulk(); await tw(.95);
     },
   };
   const warp = v => { L.warp.value = calm ? 0 : v; };
@@ -568,11 +607,11 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     real = Math.min(real, .05); ts += (tsGoal - ts) * (1 - Math.exp(-real * 26)); const dt = real * (rush ? 9 : ts); T += dt; U.t.value = T;
     const run = tweens; tweens = []; const done = [];
     for (const w of run) { w.t += dt; const k = clamp(w.t / w.dur); w.fn(w.e(k), k); if (k < 1) tweens.push(w); else done.push(w); } done.forEach(w => w.res());
-    idle(); people.forEach(f => f()); if (mode === 'home') homeCam(); if (cam.fn) cam.fn(dt);
+    idle(); { const h = hero.root.position, d = Math.hypot(h.x - hx, h.z - hz) / Math.max(dt, 1e-4); hx = h.x; hz = h.z; if (H) { H.flap.value += (clamp(.1 + d * .12 + (hero.root.position.y + Math.max(0, hero.body.position.y - 1)) * .6, 0, 1) - H.flap.value) * .15; H.frame(dt); } if (K) { K.flap.value = keeperIdle ? .12 : .7; K.frame(dt); } } if (mode === 'home') homeCam(); if (mode === 'locker') lockerCam(); if (cam.fn) cam.fn(dt);
     // light
     night += (nightGoal - night) * (1 - Math.exp(-real * .9)); U.night.value = night;
     towers.forEach(o => { let a = clamp((night - o.at) * 7); if (a > 0 && a < 1) a *= Math.random() < .4 ? .25 : 1; o.lm.color.setScalar(.12 + a * 3.2); o.gm.opacity = a * .62; o.bm.uniforms.a.value = a * night; });
-    sun.intensity = 3.4 * (1 - night); fill.intensity = .4 + night * 1.3; hemi.intensity = lerp(2.0, .62, night); hemi.color.lerpColors(hA, hB, night); flood.intensity = lerp(2.0, 3.2, night); strip.color.setScalar(lerp(.7, 2.0, night)); scene.fog.color.lerpColors(fogA, fogB, night); crowd.material.uniforms.fogC.value.copy(scene.fog.color); boardM.color.setScalar(lerp(.7, .72, night)); boardT.offset.x = T * .012; renderer.toneMappingExposure = lerp(.98, 1.02, night);
+    sun.intensity = 3.0 * (1 - night); fill.intensity = .25 + night * .75; hemi.intensity = lerp(1.3, .38, night); rim.intensity = lerp(1.3, 2.5, night); hemi.color.lerpColors(hA, hB, night); flood.intensity = lerp(1.7, 2.7, night); strip.color.setScalar(lerp(.7, 2.0, night)); scene.fog.color.lerpColors(fogA, fogB, night); crowd.material.uniforms.fogC.value.copy(scene.fog.color); boardM.color.setScalar(lerp(.7, .72, night)); { const q = T / 4.2, f = q % 1; boardT.offset.x = (Math.floor(q) + ease.io(clamp((f - .78) / .22))) * .25; } if ((scrClock += real) > .08) { scrClock = 0; drawScreen(T); } renderer.toneMappingExposure = lerp(.98, 1.02, night);
     hyp.v += (hyp.base - hyp.v) * (1 - Math.exp(-dt * .42)); U.hype.value = hyp.v; netU.ht.value += dt;
     // ball in the net
     if (sink) { sink.v.y -= 9.8 * dt; ball.position.addScaledVector(sink.v, dt); if (ball.position.y < R) { ball.position.y = R; sink.v.y *= -.4; sink.v.multiplyScalar(.7); } ball.position.z = clamp(ball.position.z, NZ + .3, GOAL_Z + 1); ball.rotation.x += sink.v.z * dt * 4; }
@@ -584,6 +623,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     if (tU.a.value > .01) { if (!sink) { for (let i = TN - 1; i > 0; i--) trailP[i].copy(trailP[i - 1]); trailP[0].copy(ball.position); } else tU.a.value *= Math.exp(-dt * 5); }
     for (let i = 0; i < TN; i++) { const p = trailP[i], q = trailP[Math.min(i + 1, TN - 1)]; tmp.subVectors(q, p).cross(V(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z)); if (tmp.lengthSq() > 1e-9) tmp.normalize(); tmp.multiplyScalar(R * .85 * (1 - i / TN)); tp.set([p.x + tmp.x, p.y + tmp.y, p.z + tmp.z, p.x - tmp.x, p.y - tmp.y, p.z - tmp.z], i * 6); } tG.attributes.position.needsUpdate = true;
     fireball.position.copy(ball.position); moveEffects(dt);
+    { const him = mode === 'locker' || mode === 'home' || celebrating, f = him ? hero.root.position : ball.position; tmp.set(f.x, him ? 1.1 : f.y, f.z); const d = Math.max(.6, tmp.distanceTo(cam.p)); FU.focus.value += (d - FU.focus.value) * (1 - Math.exp(-real * 14)); const want = calm ? 0 : mode === 'locker' ? .85 : mode === 'home' ? .5 : party && celebrating ? .55 : mode === 'ask' ? .12 : .3; soft += (want - soft) * (1 - Math.exp(-real * 5)); FU.amt.value = soft; }
     // lens
     shake *= Math.exp(-real * 5); L.flash.value *= Math.exp(-real * 7);
     const s = calm ? 0 : shake * .16; camera.position.copy(cam.p).add(tmp.set((Math.random() - .5) * s, (Math.random() - .5) * s, (Math.random() - .5) * s)); camera.position.y = Math.max(.18, camera.position.y); camera.up.set(Math.sin(cam.roll), Math.cos(cam.roll), 0); camera.lookAt(cam.l);
@@ -594,19 +634,24 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   /* ---------- quality ---------- */
   let ratio = Math.min(devicePixelRatio || 1, 1.75), slow = 0, seen = 0, level = 0;
   const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer.setPixelRatio(ratio); composer.setSize(w, h); bloom.resolution.set(w / 2, h / 2); camera.aspect = w / h; camera.updateProjectionMatrix(); L.asp.value = w / h; pU.k.value = h * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)); };
-  const lower = () => { level++; if (level === 1) ratio = Math.min(ratio, 1.1); if (level === 2) { bloom.enabled = false; manG.instanceCount = seats.length * .55 | 0; blades.instanceCount = 9000; } if (level === 3) { ratio = .75; flood.castShadow = false; } resize(); };
+  const lower = () => { level++; if (level === 1) ratio = Math.min(ratio, 1.1); if (level === 2) { bloom.enabled = false; manG.instanceCount = seats.length * .6 | 0; lawnG.instanceCount = 5; FU.amt.value = 0; rim.castShadow = false; } if (level === 3) { ratio = .75; flood.castShadow = false; } resize(); };
   const watch = ms => { if (level > 2 || document.hidden || ms > 400) return; seen++; if (ms > 30) slow++; if (seen >= 80) { if (slow > 44) lower(); seen = slow = 0; } };
 
   let lastR = -1;
   const api = {
-    ready, step, render: () => composer.render(), resize, watch, lower,
+    ready, dress, step,
+    // the big screen: score, shot number, results so far, and a word to flash
+    board: o => { if (o.msg) info.at = T; Object.assign(info, { msg: '' }, o); },
+    locker: () => { tweens = []; rush = false; L.wipe.value = 0; cam.fn = null; place(); mode = 'locker'; celebrating = false; spin = spinTo = .25; lockerGoal = 0; night = nightGoal = .85; H?.play('idle', { fade: .001 }); }, turn: d => { spinTo += d; }, zoom: v => { lockerGoal = v; if (v) spinTo = Math.round(spinTo / (Math.PI * 2)) * Math.PI * 2 + .2; }, showBack: () => { lockerGoal = 0; spinTo = Math.PI; },
+    preview: n => { party = n; if (H) { spinTo = .1; H.play(n, { fade: .3, loop: false }); clearTimeout(api.pv); api.pv = setTimeout(() => { if (mode === 'locker') H.play('idle', { fade: .5 }); }, 4300); } },
+     render: () => composer.render(), resize, watch, lower,
     setNight: v => { nightGoal = v; }, jumpNight: v => { night = nightGoal = v; }, hype: v => { hyp.v = Math.max(hyp.v, v); }, set onTick(f) { ticks = f; },
     skip: () => { rush = true; },
-    home() { tweens = []; rush = false; L.wipe.value = 0; L.mono.value = L.dim.value = 0; blast.intensity = 0; keep.root.position.y = 0; cam.fn = null; mode = 'home'; sink = null; place(); warp(0); tsGoal = 1; hyp.base = .14; },
+    home() { tweens = []; rush = false; L.wipe.value = 0; L.mono.value = L.dim.value = 0; blast.intensity = 0; keep.root.position.y = 0; cam.fn = null; mode = 'home'; celebrating = false; sink = null; place(); H?.puppet(.001); warp(0); tsGoal = 1; hyp.base = .14; },
     // cover the screen with ball panels, run fn underneath, uncover
     async wipe(fn) { on('wipe'); await tw(calm ? .2 : .42, k => { L.wipe.value = k; }); fn && fn(); rush = false; tw(calm ? .2 : .5, k => { L.wipe.value = 1 + k; }).then(() => { L.wipe.value = 0; }); },
     ask(r) { // fly in from somewhere new each round and settle behind the ball
-      mode = 'ask'; sink = null; rush = false; tsGoal = 1; place(); hyp.base = .1; const q = qCam();
+      mode = 'ask'; celebrating = false; sink = null; rush = false; tsGoal = 1; place(); H?.play(['warm', 'idle', 'look', 'breathe'][r % 4], { fade: .001, at: Math.random() * .5 }); hyp.base = .1; const q = qCam();
       const starts = [[V(-26, 15, 12), V(0, 2, -11)], [V(18, 2.2, -16), V(0, 1, -4)], [V(0, 24, -34), V(0, 0, 0)], [V(-9, .5, -12), V(1, 1, 2)], [V(24, 11, 26), V(0, 1, -8)], [V(-2, .4, -14.4), V(0, 1, 3)], [V(0, 34, 40), V(0, 0, -11)]];
       const s = starts[r % 7]; if (calm) return cut(q.p, q.l, q.f), Promise.resolve();
       cut(s[0], s[1], 52); warp(.6); const a = s[0].clone(), b = s[1].clone(), m = a.clone().lerp(q.p, .55).add(V(a.x > 0 ? 3 : -3, 1.2, 3));
@@ -616,10 +661,10 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     async shoot(kind, { quick = false } = {}) {
       mode = 'shot'; cam.fn = null; rush = false; tsGoal = 1; L.dim.value = 0; let r = kind; if (kind === lastR && kind < 3) r = kind; lastR = kind;
       await F[r](); tsGoal = 1; warp(0); L.mono.value = 0;
-      if (typeof kind === 'number') { await tw(quick ? .25 : .55); if (!quick) { if (kind === 5) hero.root.rotation.set(0, -.4, 0); celebCam(); celebrate(1.7); await tw(1.1); } }
+      if (typeof kind === 'number') { await tw(quick ? .25 : .55); if (!quick) { celebrate(); celebCam(); await tw(1.1); } }
       rush = false;
     },
-    debug: { cam, cut, get level() { return level; }, renderer, get T() { return T; } },
+    debug: { hero, keep, ball, THREE, scene, camera, get H() { return H; }, cam, cut, get level() { return level; }, renderer, get T() { return T; } },
   };
   place(); resize();
   // Draw every effect once behind the scenes, so the first big shot does not stutter while the graphics card catches up.

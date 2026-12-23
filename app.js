@@ -2,6 +2,7 @@ import { NAMES, PATHS, PICKS } from './bank.js';
 import { FACTS } from './facts.js';
 import { parse, person, find, goodQuiz, goodRound } from './match.js';
 import { createSound } from './sound.js';
+import { SQUAD, PATTERNS, PARTY, DEFAULT_LOOK } from './look.js?v=12';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -13,7 +14,7 @@ const LAUNCH = '2026-12-23', ROUND_S = 25;
 
 /* ---------- saved on this device ---------- */
 const KEY = 'floodlit-1'; // the game's first name, kept so nobody loses their scores
-let save = { days: {}, best: 0, mute: false, seen: [], names: ['', ''], level: 'medium', bests: {} };
+let save = { days: {}, best: 0, mute: false, seen: [], names: ['', ''], level: 'medium', bests: {}, look: null };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { }
 const keepIt = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
 
@@ -73,17 +74,42 @@ linked.then(loadPast);
 
 /* ---------- stage ---------- */
 const sound = createSound(); sound.mute(save.mute);
-const fake = () => ({ home() { }, wipe: async f => { f && f(); }, ask: async () => { }, focus() { }, shoot: async () => wait(700), setNight() { }, jumpNight() { }, hype() { }, skip() { }, fake: true });
+const fake = () => ({ home() { }, wipe: async f => { f && f(); }, ask: async () => { }, focus() { }, shoot: async () => wait(700), setNight() { }, jumpNight() { }, hype() { }, skip() { }, board() { }, locker() { }, turn() { }, zoom() { }, showBack() { }, preview() { }, dress: async () => { }, fake: true });
 let stage = fake();
 const booted = (async () => {
   try {
-    const { createStage } = await import('./stage.js?v=6'); const c = $('#gl');
-    stage = createStage(c, { calm, on: (n, k) => { sound.play(n, k); if (n === 'goal') document.body.dataset.pop = k; } }); stage.home(); window.floodlit = stage; await Promise.race([stage.ready, wait(12000)]);
+    const { createStage } = await import('./stage.js?v=12'); const c = $('#gl');
+    stage = createStage(c, { calm, look: look(), on: (n, k) => { sound.play(n, k); if (n === 'goal') { banner(FIN[k], k); stage.board({ msg: k > 3 ? FIN[k].toUpperCase() : 'GOAL!' }); } if (n === 'save') banner('Saved', 0); } }); stage.home(); window.floodlit = stage; await Promise.race([stage.ready, wait(12000)]);
     addEventListener('resize', () => stage.resize());
     if (!window.__manual) { let last = performance.now(); const loop = n => { const ms = n - last; last = n; stage.step(ms / 1000); stage.render(); stage.watch(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
     c.classList.add('on');
   } catch (e) { console.error('3D is off:', e); document.body.classList.add('flat'); }
 })();
+
+/* ---------- your player ---------- */
+const look = () => ({ ...DEFAULT_LOOK, ...(save.look || {}) });
+const paintPage = () => { const l = look(); document.documentElement.style.setProperty('--club', l.c1); const [r, g, b] = [1, 3, 5].map(i => parseInt(l.c1.slice(i, i + 2), 16)), lum = .299 * r + .587 * g + .114 * b; document.documentElement.style.setProperty('--onclub', lum > 150 ? '#0a0e18' : '#fff'); $('#tagname').textContent = l.name || 'YOU'; $('#tagnum').textContent = l.num; };
+const COLOURS = ['#e8392b', '#ff6a13', '#f7c600', '#d8ff3e', '#1fa85a', '#0c5c3f', '#19c2c9', '#5fb4ff', '#1d4fe0', '#14235c', '#7a35e0', '#ff5fa2', '#7d1230', '#f5f7fa', '#9aa3b2', '#14161c'];
+const PARTS = [['c1', 'Shirt'], ['c2', 'Second colour'], ['trim', 'Trim'], ['shorts', 'Shorts'], ['socks', 'Socks'], ['boots', 'Boots']]; let part = 'c1', tab = 'face', dressing = 0;
+const wearIt = change => { save.look = { ...look(), ...change }; keepIt(); paintPage(); clearTimeout(dressing); dressing = setTimeout(() => stage.dress(save.look), 60); };
+function locker() {
+  const l = look(), pane = $('#pane'); $('#tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === tab)); pane.dataset.t = tab;
+  const pick = (cls, items, on, f) => { const box = el('div', cls); box.setAttribute('role', 'group'); items.forEach(([id, name, fill]) => { const b = el('button', '', ''); b.type = 'button'; b.setAttribute('aria-pressed', on === id); b.setAttribute('aria-label', name); fill(b, id, name); b.onclick = () => { sound.start(); sound.play('tap'); f(id); locker(); }; box.append(b); }); return box; };
+  if (tab === 'face') pane.replaceChildren(pick('faces', SQUAD.map(x => [x.id, x.name, (b, id, n) => { const i = el('img'); i.src = `./models/face-${id}.webp`; i.alt = ''; i.width = i.height = 96; b.append(i, el('span', '', n)); }]), l.face, id => { stage.zoom(1); wearIt({ face: id }); }));
+  if (tab === 'kit') pane.replaceChildren(
+    pick('pats', PATTERNS.map(([id, n]) => [id, n, b => { const s = el('i'); s.style.background = { solid: l.c1, stripes: `repeating-linear-gradient(90deg,${l.c1} 0 9px,${l.c2} 9px 18px)`, hoops: `repeating-linear-gradient(${l.c1} 0 10px,${l.c2} 10px 20px)`, halves: `linear-gradient(90deg,${l.c1} 50%,${l.c2} 50%)`, sash: `linear-gradient(135deg,${l.c1} 40%,${l.c2} 40% 60%,${l.c1} 60%)`, chevron: `linear-gradient(${l.c1} 38%,${l.c2} 38% 62%,${l.c1} 62%)`, fade: `linear-gradient(${l.c1},${l.c2})` }[id]; b.append(s, el('span', '', n)); }]), l.pattern, id => { stage.zoom(0); wearIt({ pattern: id }); }),
+    pick('parts', PARTS.map(([id, n]) => [id, n, b => { const s = el('i'); s.style.background = l[id]; b.append(s, el('span', '', n)); }]), part, id => { part = id; }),
+    pick('swatch', COLOURS.map(c => [c, `${PARTS.find(x => x[0] === part)[1]} ${c}`, b => { b.style.background = c; }]), l[part], c => { stage.zoom(0); wearIt({ [part]: c }); }));
+  if (tab === 'name') { const f = (id, lab, max, mode) => { const w = el('label', '', lab), i = el('input'); i.value = l[id]; i.maxLength = max; i.inputMode = mode; i.autocomplete = 'off'; i.spellcheck = false; i.onfocus = () => stage.showBack(); i.oninput = () => { const v = id === 'num' ? i.value.replace(/\D/g, '').slice(0, 2) : i.value.toUpperCase().slice(0, 12); if (v !== i.value) i.value = v; wearIt({ [id]: v || (id === 'num' ? '7' : '') }); }; w.append(i); return w; }; const box = el('div', 'nameit'); box.append(f('name', 'Name on the shirt', 12, 'text'), f('num', 'Number', 2, 'numeric')); pane.replaceChildren(box); }
+  if (tab === 'party') pane.replaceChildren(pick('moves', PARTY.map(([id, n]) => [id, n, b => b.append(el('span', '', n))]), l.party, id => { wearIt({ party: id }); stage.zoom(0); stage.preview(id); }));
+}
+async function openLocker() { await Promise.race([booted, wait(12000)]); await stage.wipe(() => { show('locker'); tab = 'face'; stage.locker(); locker(); }); }
+const luck = a => a[Math.random() * a.length | 0];
+const surprise = () => { const c1 = luck(COLOURS); let c2 = luck(COLOURS); while (c2 === c1) c2 = luck(COLOURS); wearIt({ face: luck(SQUAD).id, pattern: luck(PATTERNS)[0], c1, c2, shorts: luck([c1, c2, '#14161c', '#f5f7fa']), socks: luck([c1, c2]), trim: luck([c2, '#ffffff', '#14161c']), boots: luck(COLOURS), num: String(1 + Math.random() * 99 | 0) }); stage.zoom(0); locker(); };
+
+/* ---------- TV graphics ---------- */
+let bannerT = 0; const banner = (word, k) => { const b = $('#banner'); clearTimeout(bannerT); b.hidden = true; void b.offsetWidth; b.dataset.k = k; b.querySelector('b').textContent = word; b.querySelector('i').textContent = k ? `+${PTS[k]}` : 'No goal'; b.hidden = false; bannerT = setTimeout(() => { b.hidden = true; }, 2300); };
+let rollT = 0; const roll = to => { const e = $('#score'), from = +e.textContent || 0; cancelAnimationFrame(rollT); if (calm || from === to) { e.textContent = to; return; } e.classList.remove('hit'); void e.offsetWidth; if (to > from) e.classList.add('hit'); const t0 = performance.now(), f = t => { const k = Math.min(1, (t - t0) / 650); e.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) rollT = requestAnimationFrame(f); }; rollT = requestAnimationFrame(f); };
 
 /* ---------- screens ---------- */
 const show = id => { document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== id; }); document.body.dataset.screen = id; };
@@ -108,7 +134,7 @@ function runClock(total, on, end) {
   return () => (performance.now() - t0) / 1000;
 }
 function hud() {
-  const m = match; $('#score').textContent = m.score; $('#hudL').textContent = m.duel ? '' : 'Score'; $('.scorebox').hidden = !!m.duel;
+  const m = match; if (m.r.length) roll(m.score); else $('#score').textContent = m.score; stage.board({ score: m.score, shot: m.r.length, of: m.duel || m.mode === 'endless' ? 0 : 7, r: m.r.slice(-7).map(x => x.t) }); $('#hudL').textContent = m.duel ? '' : 'Score'; $('.scorebox').hidden = !!m.duel;
   const n = m.mode === 'endless' ? 3 : 7;
   $('#pips').replaceChildren(...(m.duel ? [] : m.mode === 'endless' ? Array.from({ length: 3 }, (_, i) => el('b', 'life' + (i < m.miss ? ' gone' : ''))) : Array.from({ length: n }, (_, i) => { const r = m.r[i], e = el('b', i === m.r.length ? 'now' : r ? 't' + r.t : ''); if (r) e.style.setProperty('--h', r.t / 5); return e; })));
   $('#pips').setAttribute('aria-label', m.mode === 'endless' ? `${3 - m.miss} misses left` : `Shot ${Math.min(m.r.length + 1, 7)} of 7`);
@@ -191,7 +217,7 @@ async function round(rd, i, my) {
     call.onclick = () => { const v = call.getAttribute('aria-pressed') !== 'true'; call.setAttribute('aria-pressed', v); sound.play('tap'); inp.focus({ preventScroll: true }); };
     const total = LEVELS[lv][rd.type], gap = isPath ? Math.min(4.2, 18 / (rd.clubs.length - 1)) : 0;
     const speed = s => s < total * .25 ? 5 : s < total * .44 ? 4 : s < total * .69 ? 3 : 2;
-    if (tiles) tiles.forEach(o => { const b = el('button', 'opt', o.n); b.type = 'button'; b.dataset.ok = o.ok ? 1 : ''; b.onclick = () => { if (over) return; const s = el0(); [...opts.children].forEach(x => { x.disabled = true; if (x.dataset.ok) x.classList.add('yes'); }); if (!o.ok) b.classList.add('nope'); stopClock(); hint.disabled = true; sound.play(o.ok ? 'good' : 'bad'); setTimeout(() => fin({ t: o.ok ? o.t || speed(s) : 0, a: o.n, wrong: !o.ok }), 650); }; opts.append(b); });
+    if (tiles) tiles.forEach(o => { const b = el('button', 'opt', o.n); b.type = 'button'; b.style.setProperty('--n', opts.children.length); b.dataset.ok = o.ok ? 1 : ''; b.onclick = () => { if (over) return; const s = el0(); [...opts.children].forEach(x => { x.disabled = true; if (x.dataset.ok) x.classList.add('yes'); }); if (!o.ok) b.classList.add('nope'); stopClock(); hint.disabled = true; sound.play(o.ok ? 'good' : 'bad'); setTimeout(() => fin({ t: o.ok ? o.t || speed(s) : 0, a: o.n, wrong: !o.ok }), 650); }; opts.append(b); });
     let target = null; hint.onclick = () => {
       if (over) return; hinted++; sound.play('tap'); call.hidden = true; call.setAttribute('aria-pressed', 'false');
       if (tiles) { shuffle([...opts.children].filter(b => !b.dataset.ok)).slice(0, 2).forEach(b => b.remove()); hint.disabled = true; return; }
@@ -209,7 +235,7 @@ async function round(rd, i, my) {
   return { t, p, a: out.a, c: called || undefined, late: out.late, skip: out.skip, short: out.short, wrong: out.wrong };
 }
 async function card(rd, res, my) {
-  const c = $('#card'); hud(); $('#score').textContent = match.score; c.dataset.t = res.t;
+  const c = $('#card'); hud(); $('#banner').hidden = true; c.dataset.t = res.t;
   $('#fin').textContent = res.t ? FIN[res.t] : res.late ? 'Out of time' : res.skip ? 'Skipped' : 'Saved';
   $('#pts').textContent = res.t ? `+${res.p}` : '0';
   const t = $('#said'); t.textContent = '';
@@ -290,7 +316,8 @@ function past() {
 const press = (id, f) => { $(id).onclick = e => { sound.start(); sound.play('tap'); f(e); }; };
 press('#play', async () => { const d = today(), s = save.days[d]; if (s?.done) { const q = await quizFor(d); match = { mode: 'daily', date: d, r: s.r, score: s.score, rounds: q.rounds, lv: s.lv || 'hard' }; return result(); } $('#play').disabled = true; const q = await quizFor(d); await Promise.race([booted, wait(9000)]); $('#play').disabled = false; play(q, 'daily', d); });
 const endless = async topic => { await Promise.race([booted, wait(9000)]); play({ rounds: [] }, 'endless', null, topic); };
-press('#bEndless', topics); press('#topicx', home); press('#change', topics); press('#bTwo', () => { $('#p1').value = save.names[0]; $('#p2').value = save.names[1]; show('two'); }); press('#bPast', past);
+press('#bEndless', topics); press('#topicx', home); press('#change', topics); press('#bTwo', () => { $('#p1').value = save.names[0]; $('#p2').value = save.names[1]; show('two'); }); press('#bPast', past); press('#bPlayer', openLocker); press('#lockdone', () => stage.wipe(home)); press('#luck', surprise); $('#tabs').querySelectorAll('button').forEach(b => { b.onclick = () => { sound.play('tap'); tab = b.dataset.t; stage.zoom(tab === 'face' ? 1 : 0); locker(); }; });
+{ let x = null; const L = $('#locker'); L.addEventListener('pointerdown', e => { if (!e.target.closest('.panel')) { x = e.clientX; L.setPointerCapture(e.pointerId); } }); L.addEventListener('pointermove', e => { if (x != null) { stage.turn((e.clientX - x) * .011); x = e.clientX; } }); L.addEventListener('pointerup', () => { x = null; }); L.addEventListener('pointercancel', () => { x = null; }); }
 press('#bHow', () => $('#how').showModal()); press('#howx', () => $('#how').close()); press('#quit', leave); press('#rhome', () => stage.wipe(home)); press('#dagain', duel); press('#dhome', () => stage.wipe(home)); press('#twox', home); press('#pastx', home);
 $('#twoform').onsubmit = e => { e.preventDefault(); sound.start(); duel(); };
 $('#skipshot').onclick = () => stage.skip(); $('#gl').onclick = () => { if (!$('#skipshot').hidden) stage.skip(); };
@@ -298,4 +325,4 @@ const muteUI = () => document.querySelectorAll('.mute').forEach(b => { b.setAttr
 document.querySelectorAll('.mute').forEach(b => { b.onclick = () => { sound.start(); save.mute = !save.mute; sound.mute(save.mute); keepIt(); muteUI(); }; }); muteUI();
 addEventListener('keydown', e => { if (e.key === 'Enter' && !$('#skipshot').hidden) { e.preventDefault(); stage.skip(); } if (/^[1-6]$/.test(e.key) && !$('#ask').hidden && $('#form').hidden) $('#opts').children[e.key - 1]?.click(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.dataset.screen === 'home') homeText(); });
-home();
+paintPage(); home();

@@ -1,6 +1,6 @@
-The player models and their textures come from the Microsoft Rocketbox Avatar Library
-(https://github.com/microsoft/Microsoft-Rocketbox: Sports_Male_02 and Sports_Male_03).
-The kits were repainted for Seven Shots.
+The player and crowd models, their textures and the motion capture come from the Microsoft Rocketbox Avatar Library
+(https://github.com/microsoft/Microsoft-Rocketbox). Kits were repainted, heads were fitted to one football body, and the
+motion was converted for the web for Seven Shots.
 
 MIT License
 
