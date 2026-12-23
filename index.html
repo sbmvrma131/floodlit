@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Floodlit football quiz</title>
+<meta name="description" content="A free nightly football quiz in a 3D stadium. The rarer your answer, the better the goal.">
+<meta property="og:title" content="Floodlit football quiz">
+<meta property="og:description" content="Seven football questions a night. The rarer your answer, the better the goal.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;800&family=Saira:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#0e2027;--white:#fff;--coral:#ff5436;--lamp:#ffe08a;--big:"Saira Extra Condensed",Impact,"Arial Narrow",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:linear-gradient(#17303f,#6d3a4c 48%,#d9613f 60%,#1f4a2c 61%,#12301c);color:var(--white);font:500 16px/1.5 Saira,system-ui,sans-serif}
+#gl{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity 1s}#gl.on{opacity:1}
+.screen{position:fixed;inset:0;overflow:auto}[hidden]{display:none!important}
+h1,h2,h3,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
+button{font:600 17px/1.1 Saira,system-ui,sans-serif;color:var(--ink);background:var(--white);border:0;border-radius:6px;min-height:46px;padding:10px 18px;cursor:pointer;transition:transform .12s,background .15s}
+button:hover{background:var(--lamp)}button:active{transform:scale(.97)}button:disabled{opacity:.75}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:3px}
+.go{background:var(--coral);color:#250802;font:800 28px/1 var(--big);min-height:62px;padding:12px 28px}.go:hover{background:#ff7a5f}
+.dark{background:rgba(9,25,31,.74);color:var(--white)}.dark:hover{background:#1f4a55}
+.mute{width:46px;padding:0;display:grid;place-items:center}.mute svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.mute[aria-pressed=true] .w{display:none}.mute[aria-pressed=false] .x{display:none}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<style>
+#home{display:flex;flex-direction:column;justify-content:flex-end;padding:max(16px,4vh) max(16px,5vw);background:linear-gradient(90deg,rgba(7,20,26,.72),rgba(7,20,26,.28) 46%,transparent 64%)}
+#home .in{max-width:560px}
+h1{font:800 clamp(84px,15.5vw,190px)/.8 var(--big);letter-spacing:-.015em;margin-left:-.03em;white-space:nowrap}
+h1 span{display:inline-block;animation:on .9s both;animation-delay:calc(var(--i)*.09s + .2s)}
+@keyframes on{0%,18%,34%{opacity:.12;text-shadow:none}10%,26%{opacity:.9}50%{opacity:1;text-shadow:0 0 50px rgba(255,224,138,.95)}100%{opacity:1;text-shadow:0 0 26px rgba(255,200,120,.28)}}
+#home .lead{font-size:clamp(17px,1.7vw,20px);line-height:1.42;margin:22px 0 20px;max-width:30em;text-wrap:pretty}
+#home .more{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#night,#streak{font-size:15px;color:#f5e6da}#streak{margin-top:16px;white-space:pre-wrap}#night{margin-bottom:12px}
+.corner{position:fixed;top:16px;right:max(16px,2vw);display:flex;gap:8px;z-index:3}
+.free{margin-top:4px;font-size:14px;color:#d9d3cc}
+@media(max-width:700px){#home{background:linear-gradient(transparent 26%,rgba(7,20,26,.85) 66%);padding-bottom:18px}#home .lead{margin:14px 0}#home .go{width:100%}#home .more button{flex:1 1 40%}h1{font-size:27vw}}
+</style>
+<main id="home" class="screen">
+  <div class="corner"><claude-share hidden><button class="dark" type="button">Share</button></claude-share><button class="mute dark" type="button"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div>
+  <div class="in">
+    <p id="night"></p>
+    <h1 aria-label="Floodlit"><span style="--i:0">F</span><span style="--i:3">l</span><span style="--i:1">o</span><span style="--i:5">o</span><span style="--i:2">d</span><span style="--i:6">l</span><span style="--i:4">i</span><span style="--i:7">t</span></h1>
+    <p class="lead">Seven football questions a night. Say what everyone says and you roll it in. Say what nobody says and you score with an overhead kick.</p>
+    <button id="play" class="go" type="button">Play tonight's seven</button>
+    <div class="more"><button id="bEndless" type="button">Endless</button><button id="bTwo" type="button">Two players</button><button id="bPast" type="button">Past nights</button><button id="bHow" class="dark" type="button">How it works</button></div>
+    <p id="streak"></p>
+    <p class="free">Every mode is free, with nothing to buy and nothing to unlock.</p>
+  </div>
+</main>
+
+<style>
+#game{overflow:hidden;pointer-events:none}#game>*{pointer-events:auto}
+.bar{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:12px;padding:12px max(12px,2vw);z-index:4}
+.bar button{flex:none}.scorebox{display:flex;align-items:baseline;gap:8px;font-size:15px;min-width:92px}#score{font:800 38px/1 var(--big);font-variant-numeric:tabular-nums}
+#pips{flex:1;display:flex;justify-content:center;align-items:flex-end;gap:6px;height:30px}
+#pips b{width:22px;height:100%;border-radius:3px;background:linear-gradient(var(--c,var(--lamp)),var(--c,var(--lamp))) bottom/100% calc(var(--h,0)*100%) no-repeat,rgba(9,25,31,.6);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+#pips .now{box-shadow:inset 0 0 0 2.5px #fff}#pips .t4,#pips .t5{--c:var(--coral)}#pips .t0{opacity:.55}#pips .life{--h:1;--c:var(--coral);border-radius:50%;height:22px;align-self:center}#pips .gone{--h:0}
+#duelbar{position:absolute;top:66px;left:0;right:0;display:flex;justify-content:center;gap:8px;padding:0 12px;z-index:3}
+#duelbar div{display:flex;gap:12px;align-items:center;background:rgba(9,25,31,.74);padding:8px 14px;border-radius:6px;font-weight:600}#duelbar div>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:26vw}#duelbar .on{background:#fff;color:var(--ink)}
+.hearts{display:flex;gap:4px}.hearts b{width:12px;height:12px;border-radius:50%;background:var(--coral)}.hearts .gone{background:rgba(128,128,128,.45)}
+#ask{position:absolute;inset:clamp(72px,11vh,118px) 0 auto;margin:auto;width:min(860px,100% - 32px);text-align:center;opacity:0;transform:translateY(-14px) scale(.985);transition:opacity .2s,transform .35s cubic-bezier(.2,.9,.3,1.2)}
+#ask.in{opacity:1;transform:none}
+#duelbar:not([hidden])~#ask{inset-block-start:clamp(124px,19vh,150px)}
+#q{font:800 clamp(34px,5.4vw,62px)/1 var(--big);text-wrap:balance;text-shadow:0 2px 22px rgba(5,16,22,.65)}
+#sub{margin:8px 0 14px;font-size:16px;text-shadow:0 1px 10px rgba(5,16,22,.8)}
+#lamps{display:flex;gap:3px;justify-content:center;margin:0 auto 14px;max-width:540px}#lamps i{flex:1;height:9px;border-radius:2px;background:#fff6d8;box-shadow:0 0 10px rgba(255,226,140,.85);transition:background .25s,box-shadow .25s}#lamps .off{background:rgba(9,25,31,.6);box-shadow:none}#lamps.low i:not(.off){background:var(--coral);box-shadow:0 0 12px var(--coral)}
+#form{display:flex;gap:8px;max-width:540px;margin:auto}#answer{flex:1;height:58px;border:0;border-radius:6px;background:#fff;color:var(--ink);font:600 21px Saira,system-ui,sans-serif;padding:0 16px}#answer::placeholder{color:#68777d;font-weight:500}
+#form .go{min-height:58px;padding:0 24px}.no{animation:no .32s}@keyframes no{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+#msg{min-height:24px;margin-top:8px;font-weight:600;text-shadow:0 1px 8px rgba(5,16,22,.9)}#msg.bad{color:#ffc3b5}
+#chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#chips:not(:empty){margin:6px 0 10px}.chip{background:var(--lamp)}
+.under{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}
+#call[aria-pressed=true]{background:var(--coral);color:#250802}
+#path{display:flex;flex-wrap:wrap;gap:8px 26px;justify-content:center;margin:0 auto 14px;max-width:760px}#path:empty{display:none}
+#path li{position:relative;background:#fff;color:var(--ink);font-weight:600;border-radius:6px;padding:8px 14px;animation:lit .5s both}#path li+li::before{content:"";position:absolute;left:-19px;top:50%;width:9px;height:9px;border:solid #fff;border-width:3px 3px 0 0;transform:translateY(-50%) rotate(45deg)}
+@keyframes lit{0%{opacity:0;transform:rotateX(80deg)}40%{background:var(--lamp);box-shadow:0 0 34px var(--lamp)}100%{opacity:1}}
+#opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:620px;margin:auto}#opts:empty{display:none}.opt{min-height:64px;font-size:19px}.opt:disabled{opacity:1}.opt.yes{background:#7ee0a0}.opt.nope{background:var(--coral)}
+#skipshot{position:absolute;bottom:20px;left:50%;transform:translateX(-50%)}
+#card{position:absolute;left:max(16px,5vw);bottom:max(16px,6vh);width:min(470px,100% - 32px);background:#fff;color:var(--ink);border-radius:8px;overflow:hidden;animation:up .4s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes up{from{opacity:0;transform:translateY(40px) rotate(-1.2deg)}}
+#card header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;background:var(--lamp);padding:14px 20px 10px}#card[data-t="4"] header,#card[data-t="5"] header{background:var(--coral)}#card[data-t="0"] header{background:#cfd8d8}
+#fin,#pts{font:800 clamp(40px,6vw,54px)/.95 var(--big)}#card div{padding:14px 20px 20px}#said{font-weight:600}#fact{margin:8px 0 16px}#next{background:var(--ink);color:#fff;width:100%}#next:hover{background:#1f4a55}
+@media(max-width:700px){#ask{inset-block-start:68px}#q{font-size:clamp(30px,8.6vw,40px)}#sub{margin:6px 0 10px;font-size:15px}#pips b{width:15px}#pips{gap:4px}.scorebox span{display:none}.scorebox{min-width:44px}#path{gap:6px 22px}#path li{padding:5px 10px;font-size:15px}#form .go{padding:0 16px;font-size:24px}.opt{font-size:17px;padding:8px}}
+</style>
+<section id="game" class="screen" hidden aria-label="Match">
+  <div class="bar"><button id="quit" class="dark" type="button">Leave</button><div class="scorebox"><span id="hudL">Score</span><b id="score">0</b></div><div id="pips" role="img"></div><button class="mute dark" type="button"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div>
+  <div id="duelbar" hidden></div>
+  <div id="ask" hidden>
+    <h2 id="q"></h2><p id="sub"></p>
+    <div id="lamps" role="img"></div>
+    <ol id="path"></ol>
+    <form id="form" autocomplete="off"><input id="answer" type="text" aria-labelledby="q" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go"><button class="go" type="submit">Shoot</button></form>
+    <div id="opts"></div>
+    <p id="msg" role="status"></p><div id="chips"></div>
+    <div class="under"><button id="call" class="dark" type="button" aria-pressed="false" title="Once a night. Doubles a knuckleball or an overhead kick. Anything more common is saved.">Call it: double or saved</button><button id="skip" class="dark" type="button">Skip</button></div>
+  </div>
+  <button id="skipshot" class="dark" type="button" hidden>Skip replay</button>
+  <article id="card" hidden aria-live="polite"><header><span id="fin"></span><span id="pts"></span></header><div><p id="said"></p><p id="fact"></p><button id="next" type="button">Next shot</button></div></article>
+</section>
+
+<style>
+.sheet{padding:max(20px,6vh) max(16px,5vw);background:linear-gradient(90deg,rgba(7,20,26,.88),rgba(7,20,26,.6) 55%,rgba(7,20,26,.1))}
+.sheet>div{max-width:560px}.sheet h2{font:800 clamp(44px,7vw,76px)/.92 var(--big)}.sheet .btns{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+#total{font:800 clamp(110px,20vw,200px)/.8 var(--big);font-variant-numeric:tabular-nums;margin:10px 0 14px -.03em;text-shadow:0 0 40px rgba(255,200,120,.35)}
+#rows{margin-top:18px}#rows li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:14px;align-items:center;padding:9px 0;border-top:1px solid rgba(255,255,255,.22)}
+#rows i{height:34px;border-radius:3px;background:linear-gradient(var(--c,var(--lamp)),var(--c,var(--lamp))) bottom/100% calc(var(--h)*100%) no-repeat,rgba(255,255,255,.14)}#rows .t4,#rows .t5{--c:var(--coral)}
+#rows strong{display:block;font:800 24px/1.05 var(--big)}#rows span{font-size:15px;color:#e6ded6}#rows em,#boardrows em{font:800 28px/1 var(--big);font-variant-numeric:tabular-nums}
+#board{margin-top:26px}#board h3{font:800 30px/1 var(--big);margin-bottom:8px}#boardrows li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;padding:8px 10px;align-items:center;border-radius:5px}#boardrows .me{background:#fff;color:var(--ink)}
+#two label{display:block;margin-top:14px;font-weight:600}#two input{display:block;width:100%;height:54px;border:0;border-radius:6px;background:#fff;color:var(--ink);font:600 19px Saira,sans-serif;padding:0 14px;margin-top:4px}
+#pastlist{display:grid;gap:6px;margin-top:18px}#pastlist button{display:grid;grid-template-columns:auto 1fr auto;gap:14px;text-align:left;align-items:center}#pastlist em{font:800 24px/1 var(--big)}
+dialog{border:0;border-radius:8px;background:#fff;color:var(--ink);width:min(600px,100% - 24px);max-height:92%;padding:26px}dialog::backdrop{background:rgba(5,16,22,.72)}dialog h2{font:800 46px/1 var(--big);margin-bottom:10px}dialog p+p{margin-top:10px}
+.ladder{display:grid;gap:5px;margin:16px 0}.ladder li{display:flex;justify-content:space-between;font-weight:600;padding:8px 12px;border-radius:5px;background:linear-gradient(90deg,var(--c,var(--lamp)) var(--w),#e9eeee var(--w))}dialog button{background:var(--ink);color:#fff;margin-top:18px}dialog button:hover{background:#1f4a55}
+@media(max-width:700px){.sheet{background:rgba(7,20,26,.8)}}
+</style>
+<section id="result" class="screen sheet" hidden><div><p id="rnight"></p><p id="total">0</p><p id="sum"></p><div class="btns"><button id="share" class="go" type="button">Copy result</button><button id="again" type="button">Play endless</button><button id="rhome" class="dark" type="button">Home</button></div><ol id="rows"></ol><div id="board" hidden><h3>Tonight's table</h3><ol id="boardrows"></ol></div></div></section>
+<section id="two" class="screen sheet" hidden><div><h2>Two players, one screen</h2><p style="margin-top:12px">You get one question and take turns naming answers, 15 seconds each. No repeats. Run out of time and you lose a life. Three lives each.</p><form id="twoform"><label>First player<input id="p1" maxlength="18" placeholder="Player 1"></label><label>Second player<input id="p2" maxlength="18" placeholder="Player 2"></label><div class="btns"><button class="go" type="submit">Kick off</button><button id="twox" class="dark" type="button">Back</button></div></form></div></section>
+<section id="duelend" class="screen sheet" hidden><div><h2 id="dwin"></h2><p id="dsum" style="margin-top:14px"></p><div class="btns"><button id="dagain" class="go" type="button">Rematch</button><button id="dhome" class="dark" type="button">Home</button></div></div></section>
+<section id="past" class="screen sheet" hidden><div><h2>Past nights</h2><p id="pastnone" style="margin-top:12px">Tonight is the first night. Tomorrow it will be here to play again.</p><div id="pastlist"></div><div class="btns"><button id="pastx" class="dark" type="button">Back</button></div></div></section>
+<dialog id="how"><h2 tabindex="-1" autofocus style="outline:0">How it works</h2><p>Every question has many right answers, or a player to work out. The rarer or quicker your answer, the better the goal.</p>
+<ol class="ladder"><li style="--w:20%"><span>Rolled in</span><span>20</span></li><li style="--w:40%"><span>Side-foot</span><span>40</span></li><li style="--w:60%"><span>Curler</span><span>60</span></li><li style="--w:80%;--c:#ff8a72"><span>Knuckleball</span><span>80</span></li><li style="--w:100%;--c:#ff8a72"><span>Overhead kick</span><span>100</span></li></ol>
+<p>A wrong answer costs you nothing but time, except on the four-option questions, where you get one guess. Small typos are fine, and a surname is enough.</p><p>Once a night you can call your shot before you answer. A knuckleball or an overhead kick then counts double. Anything more common is saved.</p><p>A new quiz arrives at midnight, India time. How rare an answer is comes from our estimate, not from a count of what players typed.</p><button id="howx" type="button">Got it</button></dialog>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

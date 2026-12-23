@@ -1,0 +1,231 @@
+import { NAMES, PATHS, PICKS } from './bank.js';
+import { parse, person, find, goodQuiz, goodRound } from './match.js';
+import { createSound } from './sound.js';
+
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FIN = ['Saved', 'Rolled in', 'Side-foot', 'Curler', 'Knuckleball', 'Overhead kick'];
+const PTS = [0, 20, 40, 60, 80, 100];
+const LAUNCH = '2026-12-23', ROUND_S = 25;
+
+/* ---------- saved on this device ---------- */
+const KEY = 'floodlit-1';
+let save = { days: {}, best: 0, mute: false, seen: [], names: ['', ''] };
+try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { }
+const keepIt = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
+
+/* ---------- dates: a new quiz at midnight, India time, for everyone ---------- */
+const IST = 5.5 * 3600e3, DAY = 864e5;
+const today = () => new Date(Date.now() + IST).toISOString().slice(0, 10);
+const dayNo = d => Math.round((Date.parse(d) - Date.parse(LAUNCH)) / DAY);
+const addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
+const nice = d => new Date(Date.parse(d)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const untilNext = () => { const m = Math.ceil((DAY - ((Date.now() + IST) % DAY)) / 6e4); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+const streak = () => { let d = today(), n = 0; if (!save.days[d]?.done) d = addDays(d, -1); while (save.days[d]?.done) { n++; d = addDays(d, -1); } return n; };
+const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const shuffle = (a, r = Math.random) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0;[a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+/* ---------- quizzes ---------- */
+const N = x => ({ type: 'name', ...x }), P = x => ({ type: 'path', ...x }), K = x => ({ type: 'pick', ...x });
+const lanes = [1, 2, 3].map(d => shuffle(NAMES.filter(n => n.d === d), rng(90 + d))), pathL = shuffle(PATHS, rng(41)), pickL = shuffle(PICKS, rng(77));
+// The built-in quiz for a date: used whenever the agent's quiz is missing or malformed.
+const builtIn = date => { const n = Math.max(0, dayNo(date)), at = (a, i) => a[i % a.length]; return { rounds: [N(at(lanes[0], n)), K(at(pickL, n)), N(at(lanes[1], 2 * n)), P(at(pathL, 2 * n)), N(at(lanes[1], 2 * n + 1)), P(at(pathL, 2 * n + 1)), N(at(lanes[2], n))] }; };
+let db = null, uid = null, user = null; const online = {}; let pool = [];
+const within = (p, ms) => Promise.race([p, wait(ms).then(() => null)]);
+const linked = (async () => {
+  try { const c = window.claude; if (!c?.use) return; db = await within(c.use('db'), 9000); user = await within(c.use('user'), 4000); uid = user ? await within(user.id(), 4000) : null; } catch { }
+})();
+async function quizFor(date) {
+  if (online[date]) return online[date];
+  await within(linked, 5000);
+  if (db) try { const s = await within(db.doc('quizzes/' + date).get(), 5000), q = s?.exists && s.data(); if (goodQuiz(q)) return online[date] = { ...q, fresh: true }; } catch { }
+  if (!db) { const q = await fileQuiz(date); if (q) return q; }
+  return builtIn(date);
+}
+// On an ordinary web host there is no database: quizzes are files at quizzes/YYYY-MM-DD.json, listed in quizzes/index.json.
+const onClaude = !!window.claude?.use;
+async function fileQuiz(date) {
+  if (onClaude) return null; if (online[date]) return online[date];
+  try { const x = await within(fetch(`./quizzes/${date}.json`, { cache: 'no-cache' }), 5000); if (!x?.ok) return null; const q = await x.json(); return goodQuiz(q) ? online[date] = { ...q, fresh: true } : null; } catch { return null; }
+}
+async function loadPast() { if (!db) { if (onClaude) return; try { const x = await fetch('./quizzes/index.json', { cache: 'no-cache' }), t = today(), l = x.ok ? await x.json() : []; await Promise.all(l.filter(d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && d < t).slice(-60).map(fileQuiz)); pool = Object.entries(online).filter(([d]) => d < t).flatMap(([, q]) => q.rounds.filter(goodRound)); } catch { } return; } try { const s = await within(db.collection('quizzes').limit(400).get(), 7000), t = today(); s?.docs.forEach(d => { const q = d.data(); if (d.id < t && goodQuiz(q)) online[d.id] = { ...q, fresh: true }; }); pool = Object.entries(online).filter(([d]) => d < t).flatMap(([, q]) => q.rounds.filter(goodRound)); } catch { } }
+linked.then(loadPast);
+
+/* ---------- stage ---------- */
+const sound = createSound(); sound.mute(save.mute);
+const fake = () => ({ home() { }, wipe: async f => { f && f(); }, ask: async () => { }, focus() { }, shoot: async () => wait(700), setNight() { }, jumpNight() { }, hype() { }, skip() { }, fake: true });
+let stage = fake();
+const booted = (async () => {
+  try {
+    const { createStage } = await import('./stage.js'); const c = $('#gl');
+    stage = createStage(c, { calm, on: (n, k) => { sound.play(n, k); if (n === 'goal') document.body.dataset.pop = k; } }); stage.home(); window.floodlit = stage;
+    addEventListener('resize', () => stage.resize());
+    if (!window.__manual) { let last = performance.now(); const loop = n => { const ms = n - last; last = n; stage.step(ms / 1000); stage.render(); stage.watch(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+    c.classList.add('on');
+  } catch (e) { console.error('3D is off:', e); document.body.classList.add('flat'); }
+})();
+
+/* ---------- screens ---------- */
+const show = id => { document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== id; }); document.body.dataset.screen = id; };
+function homeText() {
+  const d = today(), s = save.days[d];
+  $('#play').textContent = s?.done ? `See tonight's result: ${s.score}` : s?.r?.length ? `Carry on from shot ${s.r.length + 1}` : 'Play tonight\'s seven';
+  $('#night').textContent = `Night ${dayNo(d) + 1}, ${nice(d)}`;
+  const k = streak(); $('#streak').textContent = [k ? `${k} night${k > 1 ? 's' : ''} in a row` : '', save.best ? `Endless best ${save.best}` : '', `Next quiz in ${untilNext()}`].filter(Boolean).join('  ·  ');
+}
+function home() { match = null; $('#duelbar').hidden = true; $('#skipshot').hidden = true; homeText(); show('home'); stage.home(); stage.setNight(save.days[today()]?.done ? 1 : 0); }
+const leave = async () => { stopClock(); token++; sound.play('tap'); await stage.wipe(home); };
+
+/* ---------- one match ---------- */
+let match = null, token = 0, clock = 0, tickN = 0;
+const stopClock = () => { clearInterval(clock); clock = 0; };
+function lamps(total) { const b = $('#lamps'); b.replaceChildren(...Array.from({ length: 25 }, () => el('i'))); b.setAttribute('aria-label', `${total} seconds`); }
+function runClock(total, on, end) {
+  stopClock(); lamps(total); const t0 = performance.now(); let gone = 0; tickN = 0; const L = $('#lamps').children;
+  clock = setInterval(() => { if (window.__freeze) return; const s = (performance.now() - t0) / 1000, k = Math.min(1, s / total), n = Math.floor(k * 25); while (gone < n) L[24 - gone++].className = 'off'; $('#lamps').classList.toggle('low', total - s < 6); if (total - s < 5.2 && Math.floor(total - s) !== tickN) { tickN = Math.floor(total - s); sound.play('tick'); } on && on(s); if (k >= 1) { stopClock(); end(); } }, 60);
+  return () => (performance.now() - t0) / 1000;
+}
+function hud() {
+  const m = match; $('#score').textContent = m.score; $('#hudL').textContent = m.duel ? '' : 'Score'; $('.scorebox').hidden = !!m.duel;
+  const n = m.mode === 'endless' ? 3 : 7;
+  $('#pips').replaceChildren(...(m.duel ? [] : m.mode === 'endless' ? Array.from({ length: 3 }, (_, i) => el('b', 'life' + (i < m.miss ? ' gone' : ''))) : Array.from({ length: n }, (_, i) => { const r = m.r[i], e = el('b', i === m.r.length ? 'now' : r ? 't' + r.t : ''); if (r) e.style.setProperty('--h', r.t / 5); return e; })));
+  $('#pips').setAttribute('aria-label', m.mode === 'endless' ? `${3 - m.miss} misses left` : `Shot ${Math.min(m.r.length + 1, 7)} of 7`);
+}
+async function play(quiz, mode, date) {
+  const saved = mode === 'daily' && save.days[date]?.r || [];
+  match = { rounds: quiz.rounds, mode, date, r: saved.slice(), score: saved.reduce((a, x) => a + x.p, 0), miss: 0, called: saved.some(x => x.c), fresh: quiz.fresh };
+  const my = ++token; await stage.wipe(() => { show('game'); hud(); $('#ask').hidden = true; $('#card').hidden = true; });
+  while (my === token) {
+    const i = match.r.length; if (mode !== 'endless' && i >= 7) break;
+    const rd = mode === 'endless' ? nextEndless() : match.rounds[i];
+    stage.setNight(mode === 'endless' ? .5 + .5 * Math.sin(i * .55 - 1.4) : i / 6);
+    const res = await round(rd, i, my); if (my !== token) return;
+    match.r.push(res); match.score += res.p; if (!res.t) match.miss++;
+    if (mode === 'daily') { save.days[date] = { r: match.r, score: match.score, done: match.r.length >= 7 }; const ks = Object.keys(save.days).sort(); while (ks.length > 120) delete save.days[ks.shift()]; keepIt(); }
+    await card(rd, res, my); if (my !== token) return;
+    if (mode === 'endless' && match.miss >= 3) { if (match.score > save.best) { save.best = match.score; match.newBest = true; keepIt(); } break; }
+    await stage.wipe(() => { $('#card').hidden = true; }); if (my !== token) return;
+  }
+  if (my !== token) return; if (mode === 'daily') sendPlay(date);
+  sound.play('whistle'); await stage.wipe(() => { stage.home(); stage.setNight(1); result(); });
+}
+const all = () => [...NAMES.map(N), ...PATHS.map(P), ...PICKS.map(K), ...pool];
+const keyOf = r => r.id || r.q || r.a;
+function nextEndless() {
+  const n = match.r.length, type = ['name', 'pick', 'name', 'path'][n % 4]; let c = all().filter(r => r.type === type && !save.seen.includes(keyOf(r)));
+  if (!c.length) { save.seen = save.seen.filter(k => !all().some(r => r.type === type && keyOf(r) === k)); c = all().filter(r => r.type === type); }
+  const r = c[Math.random() * c.length | 0]; save.seen.push(keyOf(r)); keepIt(); return r;
+}
+
+// One question. Resolves once the shot has been watched: { t: finish, p: points, a: answer, c: called }
+async function round(rd, i, my) {
+  const Q = $('#ask'), form = $('#form'), inp = $('#answer'), msg = $('#msg'), opts = $('#opts'), path = $('#path');
+  hud(); $('#card').hidden = true; msg.textContent = ''; msg.className = ''; opts.replaceChildren(); path.replaceChildren(); $('#chips').replaceChildren(); inp.value = ''; form.classList.remove('no');
+  const isName = rd.type === 'name', isPath = rd.type === 'path', canCall = isName && !match.called && match.mode !== 'endless' && !match.duel;
+  $('#q').textContent = isPath ? 'Who played for these clubs, in this order?' : rd.q; $('#sub').textContent = isPath ? 'A new club lights up every few seconds. Get it early for a better goal.' : isName ? rd.s || '' : 'One guess. Quicker is better.';
+  form.hidden = rd.type === 'pick'; inp.placeholder = isPath ? 'Type a player' : { person: 'Type a name', club: 'Type a club', place: 'Type a country' }[rd.kind] || 'Type an answer';
+  const call = $('#call'); call.hidden = !canCall; call.setAttribute('aria-pressed', 'false'); $('#skip').hidden = rd.type === 'pick'; $('#skip').textContent = 'Skip';
+  Q.classList.remove('in'); await stage.ask(i); if (my !== token) return; Q.hidden = false; void Q.offsetWidth; Q.classList.add('in'); stage.focus(1); if (i === 0) sound.play('whistle');
+  const answers = isName ? parse(rd.list, rd.kind) : isPath ? [person(rd.a, rd.al)] : [];
+  let shown = 0; const reveal = () => { const e = el('li', '', rd.clubs[shown]); path.append(e); shown++; };
+  const out = await new Promise(done => {
+    let over = false; const fin = r => { if (over) return; over = true; stopClock(); done(r); };
+    const accept = a => { if (isPath) { const left = 1 - (shown - 1) / Math.max(1, rd.clubs.length - 1); return fin({ t: left > .74 ? 5 : left > .49 ? 4 : left > .24 ? 3 : left > .01 ? 2 : 1, a: rd.a }); } fin({ t: a.t, a: a.n }); };
+    const wrong = (t = 'Not on the list. Keep going.') => { msg.textContent = t; msg.className = 'bad'; form.classList.remove('no'); void form.offsetWidth; form.classList.add('no'); sound.play('bad'); inp.select(); };
+    let asked = null;
+    form.onsubmit = e => {
+      e.preventDefault(); sound.start(); if (!inp.value.trim()) return; const f = find(inp.value, answers); $('#chips').replaceChildren();
+      if (f.hit) return accept(f.hit);
+      if (f.ask) { if (f.ask.length === 1 && asked === inp.value) return accept(f.ask[0]); asked = inp.value; msg.className = ''; msg.textContent = f.ask.length > 1 ? 'Which one?' : 'Did you mean this? Press Enter again to shoot.'; f.ask.forEach(a => { const b = el('button', 'chip', a.n); b.type = 'button'; b.onclick = () => accept(a); $('#chips').append(b); }); return; }
+      wrong(isPath ? 'Not him. Keep going.' : undefined);
+    };
+    $('#skip').onclick = () => fin({ t: 0, a: null, skip: true });
+    call.onclick = () => { const v = call.getAttribute('aria-pressed') !== 'true'; call.setAttribute('aria-pressed', v); sound.play('tap'); inp.focus({ preventScroll: true }); };
+    if (rd.type === 'pick') shuffle(rd.o).forEach(o => { const b = el('button', 'opt', o); b.onclick = () => { if (over) return; const ok = o === rd.o[0], s = el0(); [...opts.children].forEach(x => { x.disabled = true; if (x.textContent === rd.o[0]) x.classList.add('yes'); }); if (!ok) b.classList.add('nope'); stopClock(); sound.play(ok ? 'good' : 'bad'); setTimeout(() => fin({ t: ok ? s < 4 ? 5 : s < 7 ? 4 : s < 11 ? 3 : 2 : 0, a: o, wrong: !ok }), 650); }; opts.append(b); });
+    const total = rd.type === 'pick' ? 16 : ROUND_S; if (isPath) reveal(); const gap = isPath ? Math.min(4.2, 18 / (rd.clubs.length - 1)) : 0;
+    const el0 = runClock(total, s => { if (isPath && shown < rd.clubs.length && s > shown * gap) { reveal(); sound.play('tap'); } }, () => fin({ t: 0, a: null, late: true }));
+    if (rd.type !== 'pick') inp.focus({ preventScroll: true });
+  });
+  if (my !== token) return;
+  const called = canCall && call.getAttribute('aria-pressed') === 'true'; let t = out.t, p = PTS[t]; if (called) { match.called = true; if (t >= 4) p *= 2; else { out.short = t; t = 0; p = 0; } }
+  Q.classList.remove('in'); inp.blur(); stage.focus(0); await wait(160); Q.hidden = true; $('#skipshot').hidden = false;
+  await stage.shoot(t || (out.late || out.skip ? 'over' : 'save'), { quick: !!match?.duel }); $('#skipshot').hidden = true;
+  return { t, p, a: out.a, c: called || undefined, late: out.late, skip: out.skip, short: out.short, wrong: out.wrong };
+}
+async function card(rd, res, my) {
+  const c = $('#card'); hud(); $('#score').textContent = match.score; c.dataset.t = res.t;
+  $('#fin').textContent = res.t ? FIN[res.t] : res.late ? 'Out of time' : res.skip ? 'Skipped' : 'Saved';
+  $('#pts').textContent = res.t ? `+${res.p}` : '0';
+  const t = $('#said'); t.textContent = '';
+  if (rd.type === 'name') { const A = parse(rd.list, rd.kind), top = A.filter(a => a.t === Math.max(...A.map(x => x.t)) && a.n !== res.a); t.textContent = res.short ? `You called it, but ${res.a} is too common. That needed a knuckleball or better.` : res.t ? `${res.a}${res.c ? ', called and doubled' : ''}.` : ''; const best = shuffle(top).slice(0, 2).map(a => a.n).join(' or '); if (res.t < 5 && best) t.textContent += ` The rarest you could have said: ${best}.`; }
+  else t.textContent = rd.type === 'path' ? `It was ${rd.a}.` : res.wrong || !res.t ? `The answer was ${rd.o[0]}.` : `${rd.o[0]} is right.`;
+  $('#fact').textContent = rd.f || ''; const last = match.mode === 'endless' ? match.miss >= 3 : match.r.length >= 7; $('#next').textContent = last ? 'Full time' : 'Next shot'; c.hidden = false; $('#next').focus({ preventScroll: true });
+  await new Promise(r => { $('#next').onclick = () => { $('#next').onclick = null; sound.play('tap'); r(); }; });
+}
+
+/* ---------- result ---------- */
+function result(day) {
+  const m = day || match, daily = m.mode === 'daily' || m.mode === 'past'; show('result'); $('#rnight').textContent = m.mode === 'endless' ? 'Endless' : `Night ${dayNo(m.date) + 1}, ${nice(m.date)}`;
+  $('#total').textContent = m.score; const g = m.r.filter(x => x.t).length;
+  $('#sum').textContent = m.mode === 'endless' ? `${g} goal${g === 1 ? '' : 's'} before three misses. ${m.newBest ? 'That is your best run.' : `Your best is ${save.best}.`}` : `${g} of 7 scored.` + (m.mode === 'daily' ? ` Next quiz in ${untilNext()}.` : '');
+  $('#rows').replaceChildren(...m.r.map((x, i) => { const li = el('li', 't' + x.t), rd = m.rounds?.[i]; const b = el('i'); b.style.setProperty('--h', Math.max(.06, x.t / 5)); const w = el('div'); w.append(el('strong', '', x.t ? FIN[x.t] : x.late ? 'Out of time' : x.skip ? 'Skipped' : 'Saved'), el('span', '', x.a ? x.a : daily && rd ? (rd.type === 'path' ? rd.a : 'No answer') : 'No answer')); li.append(b, w, el('em', '', x.p)); return li; }).slice(-14));
+  $('#share').hidden = m.mode !== 'daily'; $('#share').textContent = 'Copy result'; $('#share').onclick = async () => { const bars = ['·', '▂', '▃', '▅', '▆', '█']; const s = `Floodlit, night ${dayNo(m.date) + 1}: ${m.score}\n${m.r.map(x => bars[x.t]).join(' ')}${onClaude ? '' : '\n' + location.origin + location.pathname}`; try { await navigator.clipboard.writeText(s); $('#share').textContent = 'Copied'; } catch { $('#share').textContent = 'Copying is blocked here'; } };
+  $('#again').textContent = m.mode === 'endless' ? 'Go again' : 'Play endless'; $('#board').hidden = true; if (m.mode === 'daily') board(m);
+}
+async function sendPlay(date) {
+  if (!db || !uid) return; const s = save.days[date];
+  try { const ref = db.doc('plays/' + uid), g = await ref.get(), d = g.exists ? JSON.parse(JSON.stringify(g.data())) : { days: {} }; d.days ||= {}; if (d.days[date]) return; d.days[date] = { s: s.score, f: s.r.map(x => x.t), a: s.r.map(x => x.a || '') }; const k = Object.keys(d.days).sort(); while (k.length > 45) delete d.days[k.shift()]; await ref.set(d); board(match || { date }); } catch { }
+}
+async function board(m) {
+  if (!db || !user) return;
+  try {
+    const s = await db.collection('plays').limit(300).get(), rows = s.docs.map(d => ({ id: d.id, d: d.data()?.days?.[m.date] })).filter(x => x.d && Number.isFinite(x.d.s)).sort((a, b) => b.d.s - a.d.s); if (!rows.length || $('#result').hidden) return;
+    const top = rows.slice(0, 10), me = rows.findIndex(r => r.id === uid); if (me > 9) top.push(rows[me]); const ps = await user.profiles(top.map(r => r.id)).catch(() => ({}));
+    $('#boardrows').replaceChildren(...top.map(r => { const li = el('li', r.id === uid ? 'me' : ''); li.append(el('b', '', rows.indexOf(r) + 1), el('span', '', r.id === uid ? 'You' : ps?.[r.id]?.name || 'Someone'), el('em', '', r.d.s)); return li; })); $('#board').hidden = false;
+    if (rows.length > 2) [...$('#rows').children].forEach((li, i) => { const a = m.r?.[i]?.a; if (!a) return; const n = rows.filter(r => r.d.a?.[i] === a).length; const sp = li.querySelector('span'); if (!sp.dataset.n) { sp.dataset.n = 1; sp.textContent += `, said by ${n} of ${rows.length}`; } });
+  } catch { }
+}
+
+/* ---------- two players, one phone ---------- */
+async function duel() {
+  const names = [$('#p1').value.trim() || 'Player 1', $('#p2').value.trim() || 'Player 2']; save.names = [$('#p1').value.trim(), $('#p2').value.trim()]; keepIt();
+  const c = [...NAMES.map(N), ...pool.filter(r => r.type === 'name')].filter(r => parse(r.list, r.kind).length >= 13), rd = c[Math.random() * c.length | 0], answers = parse(rd.list, rd.kind), used = [];
+  match = { duel: true, mode: 'duel', r: [], score: 0, miss: 0 }; const lives = [3, 3], my = ++token; let turn = Math.random() < .5 ? 0 : 1, n = 0;
+  await stage.wipe(() => { show('game'); hud(); $('#ask').hidden = true; $('#card').hidden = true; stage.jumpNight(.55); });
+  const draw = () => { $('#duelbar').replaceChildren(...names.map((nm, i) => { const d = el('div', i === turn ? 'on' : ''); d.append(el('span', '', nm)); const l = el('span', 'hearts'); l.setAttribute('aria-label', `${lives[i]} lives`); for (let k = 0; k < 3; k++) l.append(el('b', k < lives[i] ? '' : 'gone')); d.append(l); return d; })); };
+  $('#duelbar').hidden = false; const Q = $('#ask'), form = $('#form'), inp = $('#answer'), msg = $('#msg');
+  while (lives[0] && lives[1] && used.length < answers.length) {
+    draw(); $('#q').textContent = rd.q; $('#sub').textContent = `${rd.s ? rd.s + '. ' : ''}${answers.length - used.length} left.`; $('#path').replaceChildren(); $('#opts').replaceChildren(); $('#chips').replaceChildren(); $('#call').hidden = true; $('#skip').hidden = false; $('#skip').textContent = 'Give up this turn'; form.hidden = false; inp.value = ''; inp.placeholder = `${names[turn]}, your turn`; msg.textContent = ''; msg.className = '';
+    await (n ? stage.ask(n) : stage.ask(0)); if (my !== token) break; Q.hidden = false; void Q.offsetWidth; Q.classList.add('in'); stage.focus(1);
+    const hit = await new Promise(done => {
+      const fin = a => { stopClock(); done(a); }; form.onsubmit = e => { e.preventDefault(); const f = find(inp.value, answers); $('#chips').replaceChildren(); const go = a => { if (used.includes(a)) { msg.className = 'bad'; msg.textContent = `${a.n} has gone.`; inp.select(); sound.play('bad'); } else fin(a); }; if (f.hit) return go(f.hit); if (f.ask) { msg.className = ''; msg.textContent = f.ask.length > 1 ? 'Which one?' : 'Did you mean this?'; f.ask.forEach(a => { const b = el('button', 'chip', a.n); b.type = 'button'; b.onclick = () => go(a); $('#chips').append(b); }); return; } msg.className = 'bad'; msg.textContent = 'Not on the list.'; form.classList.remove('no'); void form.offsetWidth; form.classList.add('no'); sound.play('bad'); inp.select(); };
+      $('#skip').onclick = () => fin(null); runClock(15, null, () => fin(null)); inp.focus({ preventScroll: true });
+    });
+    if (my !== token) break; Q.classList.remove('in'); inp.blur(); stage.focus(0); await wait(140); Q.hidden = true; $('#skipshot').hidden = false; if (hit) used.push(hit); else lives[turn]--;
+    draw(); await stage.shoot(hit ? hit.t : 'over', { quick: true }); $('#skipshot').hidden = true; if (my !== token) break; turn = 1 - turn; n++; if (lives[0] && lives[1]) await stage.wipe();
+  }
+  $('#duelbar').hidden = true; if (my !== token) return; const w = lives[0] === lives[1] ? -1 : lives[0] ? 0 : 1; sound.play('whistle');
+  await stage.wipe(() => { stage.home(); stage.setNight(1); show('duelend'); $('#dwin').textContent = w < 0 ? 'A draw' : `${names[w]} wins`; $('#dsum').textContent = used.length === answers.length ? 'You named every answer on the list.' : `You named ${used.length} of ${answers.length} between you. The ones you missed: ${shuffle(answers.filter(a => !used.includes(a))).slice(0, 8).map(a => a.n).join(', ')}.`; });
+}
+
+/* ---------- past nights ---------- */
+function past() {
+  const t = today(), ds = []; for (let d = addDays(t, -1); d >= LAUNCH && ds.length < 60; d = addDays(d, -1)) ds.push(d);
+  $('#pastlist').replaceChildren(...ds.map(d => { const b = el('button', '', ''), s = save.days[d]; b.append(el('span', '', `Night ${dayNo(d) + 1}`), el('span', '', nice(d)), el('em', '', s?.done ? s.score : 'Play')); b.onclick = async () => { sound.start(); play(await quizFor(d), 'past', d); }; return b; })); $('#pastnone').hidden = ds.length > 0; show('past');
+}
+
+/* ---------- wiring ---------- */
+const press = (id, f) => { $(id).onclick = e => { sound.start(); sound.play('tap'); f(e); }; };
+press('#play', async () => { const d = today(), s = save.days[d]; if (s?.done) { const q = await quizFor(d); match = { mode: 'daily', date: d, r: s.r, score: s.score, rounds: q.rounds }; return result(); } $('#play').disabled = true; const q = await quizFor(d); await Promise.race([booted, wait(9000)]); $('#play').disabled = false; play(q, 'daily', d); });
+const endless = () => play({ rounds: [] }, 'endless');
+press('#bEndless', endless); press('#bTwo', () => { $('#p1').value = save.names[0]; $('#p2').value = save.names[1]; show('two'); }); press('#bPast', past);
+press('#bHow', () => $('#how').showModal()); press('#howx', () => $('#how').close()); press('#quit', leave); press('#rhome', () => stage.wipe(home)); press('#again', endless); press('#dagain', duel); press('#dhome', () => stage.wipe(home)); press('#twox', home); press('#pastx', home);
+$('#twoform').onsubmit = e => { e.preventDefault(); sound.start(); duel(); };
+$('#skipshot').onclick = () => stage.skip(); $('#gl').onclick = () => { if (!$('#skipshot').hidden) stage.skip(); };
+const muteUI = () => document.querySelectorAll('.mute').forEach(b => { b.setAttribute('aria-pressed', save.mute); b.setAttribute('aria-label', save.mute ? 'Turn sound on' : 'Turn sound off'); });
+document.querySelectorAll('.mute').forEach(b => { b.onclick = () => { sound.start(); save.mute = !save.mute; sound.mute(save.mute); keepIt(); muteUI(); }; }); muteUI();
+addEventListener('keydown', e => { if (e.key === 'Enter' && !$('#skipshot').hidden) { e.preventDefault(); stage.skip(); } if (/^[1-4]$/.test(e.key) && !$('#ask').hidden && $('#opts').children.length) $('#opts').children[e.key - 1].click(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.dataset.screen === 'home') homeText(); });
+home();
