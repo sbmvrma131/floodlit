@@ -622,5 +622,8 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     debug: { cam, cut, get level() { return level; }, renderer, get T() { return T; } },
   };
   place(); resize();
+  // Draw every effect once behind the scenes, so the first big shot does not stutter while the graphics card catches up.
+  const warmUp = () => { const list = [comet, furrow, ...rings.map(o => o.m)], was = list.map(o => o.visible); list.forEach(o => { o.visible = true; o.frustumCulled = false; }); CU.pow.value = .5; L.warp.value = .3; blast.intensity = 1; composer.render(); list.forEach((o, i) => { o.visible = was[i]; }); CU.pow.value = 0; L.warp.value = 0; blast.intensity = 0; };
+  api.ready = ready.then(warmUp);
   return api;
 }
