@@ -220,13 +220,28 @@ async function card(rd, res, my) {
   await new Promise(r => { $('#next').onclick = () => { $('#next').onclick = null; sound.play('tap'); r(); }; });
 }
 
+/* ---------- sharing: the score and the shots, never the answers ---------- */
+const SQUARES = ['⬛', '⬜', '🟨', '🟧', '🟥', '🔥'];
+function shareText(m) {
+  const lv = LEVELS[m.dayLv || m.lv].n, goals = m.r.filter(x => x.t).length, k = m.mode === 'daily' ? streak() : 0, link = onClaude ? '' : location.origin + location.pathname;
+  const head = m.mode === 'endless' ? `⚽ Floodlit endless: ${TOPICS[m.topic][0]} (${lv})` : `⚽ Floodlit night ${dayNo(m.date) + 1} (${lv})`;
+  const score = m.mode === 'endless' ? `${m.score} points, ${goals} goal${goals === 1 ? '' : 's'}` : `${m.score} points, ${goals}/7 scored`;
+  return [head, score, (m.r.length > 21 ? '…' : '') + m.r.slice(-21).map(x => SQUARES[x.t]).join(''), k > 1 ? `${k} nights in a row` : '', 'Can you beat it?', link].filter(Boolean).join('\n');
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { }
+  // Browsers inside apps such as Instagram often block the line above, so fall back to the older way.
+  const a = el('textarea'); a.value = text; a.readOnly = true; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select(); a.setSelectionRange(0, text.length); let ok = false; try { ok = document.execCommand('copy'); } catch { } a.remove(); return ok;
+}
+
 /* ---------- result ---------- */
 function result(day) {
   const m = day || match, daily = m.mode === 'daily' || m.mode === 'past'; show('result'); $('#rnight').textContent = m.mode === 'endless' ? `Endless: ${TOPICS[m.topic][0]}, ${LEVELS[m.lv].n.toLowerCase()}` : `Night ${dayNo(m.date) + 1}, ${nice(m.date)}, ${LEVELS[m.dayLv || m.lv].n.toLowerCase()}`;
   $('#total').textContent = m.score; const g = m.r.filter(x => x.t).length;
   $('#sum').textContent = m.mode === 'endless' ? `${g} goal${g === 1 ? '' : 's'} before three misses. ${m.newBest ? 'That is your best run.' : `Your best here is ${save.bests[`${m.topic}-${m.lv}`] || 0}.`}` : `${g} of 7 scored.` + (m.mode === 'daily' ? ` Next quiz in ${untilNext()}.` : '');
   $('#rows').replaceChildren(...m.r.map((x, i) => { const li = el('li', 't' + x.t), rd = m.rounds?.[i]; const b = el('i'); b.style.setProperty('--h', Math.max(.06, x.t / 5)); const w = el('div'); w.append(el('strong', '', x.t ? FIN[x.t] : x.late ? 'Out of time' : x.skip ? 'Skipped' : 'Saved'), el('span', '', x.a ? x.a : daily && rd ? (rd.type === 'path' ? rd.a : 'No answer') : 'No answer')); li.append(b, w, el('em', '', x.p)); return li; }).slice(-14));
-  $('#share').hidden = m.mode !== 'daily'; $('#share').textContent = 'Copy result'; $('#share').onclick = async () => { const bars = ['·', '▂', '▃', '▅', '▆', '█']; const s = `Floodlit, night ${dayNo(m.date) + 1} (${LEVELS[m.dayLv || m.lv].n.toLowerCase()}): ${m.score}\n${m.r.map(x => bars[x.t]).join(' ')}${onClaude ? '' : '\n' + location.origin + location.pathname}`; try { await navigator.clipboard.writeText(s); $('#share').textContent = 'Copied'; } catch { $('#share').textContent = 'Copying is blocked here'; } };
+  const text = shareText(m), sb = $('#share'); $('#sharetext').textContent = text; sb.textContent = 'Share your score';
+  sb.onclick = async () => { sound.play('tap'); const ok = await copy(text); sb.textContent = ok ? 'Copied, now paste it' : 'Select the text below to copy'; clearTimeout(sb.t); if (ok) sb.t = setTimeout(() => { sb.textContent = 'Share your score'; }, 2500); };
   $('#again').textContent = m.mode === 'endless' ? 'Go again' : 'Play endless'; $('#change').hidden = m.mode !== 'endless'; $('#again').onclick = () => { sound.start(); sound.play('tap'); m.mode === 'endless' ? endless(m.topic) : topics(); }; $('#board').hidden = true; if (m.mode === 'daily') board(m);
 }
 async function sendPlay(date) {
