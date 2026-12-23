@@ -26,6 +26,9 @@ The order is always: name (easy), pick, name (medium), path, name (medium), path
 
 Keep `q`, `s` and `f` under 200 characters, and names under 60.
 
+## Levels
+Players choose Easy, Medium or Hard, and all three use the same quiz. Easy turns each list into options and treats any name missing from it as wrong, so an incomplete list marks right answers wrong. Aim the questions at a casual fan: well-known competitions and players, with at least four answers in tiers 1 and 2 of every list, and famous players for both paths. The rare answers are what make it hard, so the question itself can stay simple.
+
 ## Accuracy
 - Every name question needs a closed window in `s` that cannot go stale ("1992-93 to 2024-25"). Say whether loans, shared awards, substitutes or own goals count, and whether it is men's or women's football if unclear.
 - Check each full list on the web against a page showing the complete list, and compare the count. Check both career paths, the pick and every fact. If a list can't be confirmed, use another question. Never rely on memory.

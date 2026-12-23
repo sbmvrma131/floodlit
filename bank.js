@@ -125,6 +125,12 @@ export const NAMES = [
 ];
 
 export const PATHS = [
+  { id: 'p-cr7', d: 1, a: 'Cristiano Ronaldo', al: ['CR7'], clubs: ['Sporting CP', 'Manchester United', 'Real Madrid', 'Juventus', 'Manchester United', 'Al-Nassr'], f: 'He scored 311 league goals in 292 league games for Real Madrid.' },
+  { id: 'p-messi', d: 1, a: 'Lionel Messi', al: ['Leo Messi'], clubs: ['Barcelona', 'Paris Saint-Germain', 'Inter Miami'], f: 'He played 520 league games for Barcelona and scored in them 474 times.' },
+  { id: 'p-becks', d: 1, a: 'David Beckham', al: ['Becks'], clubs: ['Manchester United', 'Real Madrid', 'LA Galaxy', 'Paris Saint-Germain'], f: 'He also had loan spells at Preston and, twice, at AC Milan.' },
+  { id: 'p-rooney', d: 1, a: 'Wayne Rooney', clubs: ['Everton', 'Manchester United', 'Everton', 'D.C. United', 'Derby County'], f: 'He scored 183 league goals for Manchester United.' },
+  { id: 'p-zidane', d: 1, a: 'Zinedine Zidane', al: ['Zizou'], clubs: ['Cannes', 'Bordeaux', 'Juventus', 'Real Madrid'], f: 'He won the Ballon d\'Or in 1998, as a Juventus player.' },
+  { id: 'p-kaka', d: 1, a: 'Kaká', clubs: ['São Paulo', 'AC Milan', 'Real Madrid', 'AC Milan', 'Orlando City'], f: 'He won the Ballon d\'Or in 2007, as a Milan player.' },
   { id: 'p-henry', d: 1, a: 'Thierry Henry', clubs: ['Monaco', 'Juventus', 'Arsenal', 'Barcelona', 'New York Red Bulls'], f: 'Juventus played him wide for half a season. Wenger moved him into the middle.' },
   { id: 'p-suarez', d: 1, a: 'Luis Suárez', clubs: ['Nacional', 'Groningen', 'Ajax', 'Liverpool', 'Barcelona', 'Atlético Madrid', 'Nacional', 'Grêmio', 'Inter Miami'], f: 'He won the European Golden Shoe with two clubs, Liverpool and Barcelona.' },
   { id: 'p-salah', d: 1, a: 'Mohamed Salah', al: ['Mo Salah'], clubs: ['Al Mokawloon', 'Basel', 'Chelsea', 'Roma', 'Liverpool'], f: 'He joined Chelsea after scoring against them home and away for Basel.' },
