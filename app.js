@@ -12,7 +12,7 @@ const PTS = [0, 20, 40, 60, 80, 100];
 const LAUNCH = '2026-12-23', ROUND_S = 25;
 
 /* ---------- saved on this device ---------- */
-const KEY = 'floodlit-1';
+const KEY = 'floodlit-1'; // the game's first name, kept so nobody loses their scores
 let save = { days: {}, best: 0, mute: false, seen: [], names: ['', ''], level: 'medium', bests: {} };
 try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { }
 const keepIt = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { } };
@@ -77,7 +77,7 @@ const fake = () => ({ home() { }, wipe: async f => { f && f(); }, ask: async () 
 let stage = fake();
 const booted = (async () => {
   try {
-    const { createStage } = await import('./stage.js'); const c = $('#gl');
+    const { createStage } = await import('./stage.js?v=4'); const c = $('#gl');
     stage = createStage(c, { calm, on: (n, k) => { sound.play(n, k); if (n === 'goal') document.body.dataset.pop = k; } }); stage.home(); window.floodlit = stage;
     addEventListener('resize', () => stage.resize());
     if (!window.__manual) { let last = performance.now(); const loop = n => { const ms = n - last; last = n; stage.step(ms / 1000); stage.render(); stage.watch(ms); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
@@ -224,7 +224,7 @@ async function card(rd, res, my) {
 const SQUARES = ['⬛', '⬜', '🟨', '🟧', '🟥', '🔥'];
 function shareText(m) {
   const lv = LEVELS[m.dayLv || m.lv].n, goals = m.r.filter(x => x.t).length, k = m.mode === 'daily' ? streak() : 0, link = onClaude ? '' : location.origin + location.pathname;
-  const head = m.mode === 'endless' ? `⚽ Floodlit endless: ${TOPICS[m.topic][0]} (${lv})` : `⚽ Floodlit night ${dayNo(m.date) + 1} (${lv})`;
+  const head = m.mode === 'endless' ? `⚽ Seven Shots endless: ${TOPICS[m.topic][0]} (${lv})` : `⚽ Seven Shots, night ${dayNo(m.date) + 1} (${lv})`;
   const score = m.mode === 'endless' ? `${m.score} points, ${goals} goal${goals === 1 ? '' : 's'}` : `${m.score} points, ${goals}/7 scored`;
   return [head, score, (m.r.length > 21 ? '…' : '') + m.r.slice(-21).map(x => SQUARES[x.t]).join(''), k > 1 ? `${k} nights in a row` : '', 'Can you beat it?', link].filter(Boolean).join('\n');
 }

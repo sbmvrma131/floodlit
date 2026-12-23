@@ -1,4 +1,4 @@
-# Writing a Floodlit quiz
+# Writing a Seven Shots quiz
 
 Each night's quiz is one file, `quizzes/YYYY-MM-DD.json`, dated by the day in India (Asia/Kolkata). The game loads it at midnight India time. If the file is missing or malformed, the game uses a built-in quiz. A gap is harmless. A wrong answer list is not.
 

@@ -1,4 +1,4 @@
-// Floodlit question bank.
+// Seven Shots question bank.
 //
 // name : open question. `list` holds every accepted answer, grouped by how rare it is:
 //        "1:Common/alias,Other;2:...;5:Very rare"   (1 = everyone says it, 5 = almost nobody does)

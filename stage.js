@@ -1,4 +1,4 @@
-// The 3D side of Floodlit: stadium, ball, striker, keeper, cameras, post effects.
+// The 3D side of Seven Shots: stadium, ball, striker, keeper, cameras, post effects.
 // Units are metres. The penalty spot is the origin, the goal line is z = -11.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -176,7 +176,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
 
   /* ---------- boards ---------- */
   const boardT = canvasTex(4096, 64, (g, w, h) => {
-    const items = [['FLOODLIT', '#ff5436', '#fff'], ['SEVEN SHOTS A NIGHT', '#fff', '#0e2027'], ['FREE TO PLAY', '#0f4a52', '#fff'], ['SAY WHAT NOBODY ELSE SAYS', '#ffd257', '#0e2027']];
+    const items = [['SEVEN SHOTS', '#ff5436', '#fff'], ['A NEW QUIZ EVERY NIGHT', '#fff', '#0e2027'], ['FREE TO PLAY', '#0f4a52', '#fff'], ['SAY WHAT NOBODY ELSE SAYS', '#ffd257', '#0e2027']];
     items.forEach(([s, bg, fg], i) => { g.fillStyle = bg; g.fillRect(i * w / 4, 0, w / 4, h); g.fillStyle = fg; g.font = '800 50px "Saira Extra Condensed", Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, (i + .5) * w / 4, h / 2 + 3); });
   }, true);
   const boardM = new THREE.MeshBasicMaterial({ map: boardT });
@@ -386,6 +386,25 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
   const celebCam = () => { cut(V(1.5, .75, 3.9), V(-1.0, 1.15, .6), 42); let k = 0; cam.fn = dt => { k += dt; cam.p.set(1.5 - k * .5, .75 + k * .12, 3.9 + k * .45); cam.l.set(hero.root.position.x + .35, 1.15, hero.root.position.z); }; };
   const chaseCam = (off, look = .35) => (p, k) => { cam.fn = null; cam.p.set(p.x * .82 + off.x, Math.max(.35, p.y + off.y), p.z + off.z); cam.l.set(p.x * look, 1.1 * (1 - look) + p.y * look, GOAL_Z - 2); };
 
+  // Overhead kick keyframes: [time, lean back, hip height, pose]. A smooth curve runs through all of them, so nothing stops between poses.
+  const OVER = [
+    [0, 0, .91, P.stand],
+    [.1, -.03, .91, [0, .12, .55, .12, .2, .3, -.3, .3, .35, .1]],
+    [.34, .06, .74, [.72, 1.35, .72, 1.35, -.9, .3, -.9, .3, .55, .28]],
+    [.5, .5, 1.1, [1.45, 1.3, -.1, .55, .9, .4, .9, .4, .9, -.05]],
+    [.7, 1.25, 1.4, [1.5, .5, .2, 1.35, .3, .3, .3, .3, 1.25, 0]],
+    [.88, 1.6, 1.42, [.55, .95, 1.22, .06, -.2, .3, -.2, .3, 1.35, .1]],
+    [1.02, 1.72, 1.18, [.25, 1.1, 1.7, .2, -.4, .35, -.4, .35, 1.3, .15]],
+    [1.3, 1.5, .27, [.6, 1.25, 1.0, 1.0, -.8, .4, -.8, .4, 1.1, .2]],
+  ].map(([t, r, y, p]) => [t, [r, y, ...p]]);
+  const overPose = t => {
+    let i = 0; while (i < OVER.length - 2 && t > OVER[i + 1][0]) i++;
+    const [t0, a] = OVER[i], [t1, b] = OVER[i + 1], h = t1 - t0, u = clamp((t - t0) / h), z = OVER[i - 1], w = OVER[i + 2], u2 = u * u, u3 = u2 * u;
+    const v = a.map((x, n) => { const m0 = z ? (b[n] - z[1][n]) / (t1 - z[0]) : 0, m1 = w ? (w[1][n] - x) / (w[0] - t0) : (b[n] - x) / h; return (2 * u3 - 3 * u2 + 1) * x + (u3 - 2 * u2 + u) * h * m0 + (3 * u2 - 2 * u3) * b[n] + (u3 - u2) * h * m1; });
+    const [r, y, ...p] = v, leg = (th, kn) => .43 * Math.cos(th + r) + .425 * Math.cos(th - kn + r) + .06;
+    pose(hero, p); hero.body.rotation.x = r; const ground = Math.max(leg(p[0], p[1]), leg(p[2], p[3])); hero.body.position.y = t < .36 ? ground : t < .5 ? Math.max(y, ground) : y; // boots stay on the grass until he jumps
+  };
+
   const F = {
     async 1() { // rolled in while the keeper goes the wrong way
       cut(V(-5.7, .42, -7.6), V(-.4, .75, 0), 36); await runUp(.62); strike(1); follow(); dive(1, .35, .8);
@@ -414,20 +433,29 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
       emit(110, hit.clone().add(V(0, .16, 0)), { sp: 5, life: .7, size: .07, col: ['#fff', '#8ff3ff', '#ffd257'], g: -9 }); if (!calm) L.flash.value = .22;
       await flight(bez(hit, V(2.55, 1.5, -11.5), V(2.6, .5, -11.9), V(2.6, .3, NZ + .3)), .2, { spin: 20 }); goalMoment(ball.position, 4); await tw(.12); tsGoal = 1;
     },
-    async 5() { // overhead kick
-      hero.root.rotation.set(0, Math.PI, 0); hero.root.position.set(-.1, 0, -.35); cut(V(2.9, .5, 1.6), V(0, 1.4, -.1), 42);
-      const apex = V(0, 1.95, .42), sweep = tw(.98, k => { const a = lerp(1.15, 1.85, k); cam.p.set(Math.sin(a) * 3.3, lerp(.55, .8, k), Math.cos(a) * -1 * 3.3 * -1 * .9 + .4); cam.l.set(0, lerp(1.1, 1.6, k), 0); cam.f = 44; }, ease.io);
-      tw(.62, k => { ball.position.set(0, lerp(R, 3.0, 1 - (1 - k) ** 2), lerp(.1, .55, k)); ball.rotation.x += .1; });
-      await tw(.36, k => { pose(hero, mix(P.stand, P.over1, k)); hero.body.position.y = lerp(.92, .62, k); }, ease.io);
-      on('leap'); await tw(.3, k => { pose(hero, mix(P.over1, P.over2, k)); hero.body.position.y = lerp(.62, 1.5, ease.out(k)); hero.body.rotation.x = lerp(0, 1.25, k); });
-      ts = tsGoal = .13; warp(.35); const from = ball.position.clone();
-      await tw(.2, k => { pose(hero, mix(P.over2, P.over3, ease.in(k))); hero.body.position.y = lerp(1.5, 1.6, k); hero.body.rotation.x = lerp(1.25, 1.75, k); ball.position.lerpVectors(from, apex, k); L.mono.value = calm ? 0 : k * .75; });
-      L.mono.value = 0; if (!calm) L.flash.value = .55; on('kick', 5); on('fire'); shake = .5; ball.material.emissiveIntensity = .7; fireball.material.opacity = .38; blast.intensity = 14; tU.col.value.set('#ff6a26'); tU.a.value = 1;
-      emit(130, apex, { sp: 6, life: .8, size: .13, col: ['#ff5436', '#ffd257', '#ffffff'], g: -3 }); tsGoal = .8;
-      dive(-1, 1.0, .75, 1); tw(.55, k => { hero.body.position.y = lerp(1.6, .32, ease.in(k)); hero.body.rotation.x = lerp(1.75, 1.5, k); pose(hero, mix(P.over3, P.over1, k)); });
-      await flight(bez(apex, V(-.9, 2.6, -3.5), V(-2.2, 2.7, -8), V(-2.95, 1.95, NZ + .85)), .62, { spin: 30, chase: (p, k) => { chaseCam(V(.45, .22, 2.2), .66)(p, k); warp(1); shake = .1; if (k > .78) tsGoal = .12; }, fx: p => { emit(5, p, { sp: .8, life: .45, size: .15, col: ['#ff5436', '#ff8a3c', '#ffb040'], g: 1.5, spread: .16 }); blast.position.copy(p); } });
+    async 5() { // overhead kick: one continuous move, with the ball timed to arrive exactly where the boot does
+      hero.root.rotation.set(0, Math.PI, 0); hero.root.position.set(-.1, 0, -.35); keeperIdle = true;
+      const hit = .88, end = 1.3, up = .08;
+      overPose(hit); hero.root.updateMatrixWorld(true); const meet = hero.R.kn.localToWorld(V(0, -.4, -.24)); overPose(0);
+      const vy = (meet.y - R) / (hit - up) + 4.9 * (hit - up), eye = V(0, 0, 0), look = V(0, 0, 0);
+      const side = t => { const k = ease.io(clamp(t / end)), a = lerp(1.2, 1.75, k), far = portrait() ? 4.3 : 3.7; eye.set(Math.sin(a) * far, lerp(.7, 1.0, k), Math.cos(a) * far + .1); look.set(-.1, lerp(1.15, 1.6, k), -.05); cut(eye, look, 42); };
+      let left = false;
+      await tw(hit, k => {
+        const t = k * hit, b = Math.max(0, t - up); overPose(t); side(t);
+        ball.position.set(lerp(0, meet.x, clamp(b / (hit - up))), R + vy * b - 4.9 * b * b, lerp(.12, meet.z, clamp(b / (hit - up)))); ball.rotation.x = .4 + b * 9;
+        if (!left && t > .42) { left = true; on('leap'); }
+        const slow = ease.io(clamp((t - .5) / .3)); tsGoal = lerp(1, .22, slow); warp(.2 * slow); L.mono.value = calm ? 0 : .6 * slow;
+      });
+      L.mono.value = 0; if (!calm) L.flash.value = .4; on('kick', 5); on('fire'); shake = .22; ball.material.emissiveIntensity = .7; fireball.material.opacity = .38; blast.intensity = 14; trailP.forEach(p => p.copy(ball.position)); tU.col.value.set('#ff6a26'); tU.a.value = 1;
+      emit(130, meet, { sp: 6, life: .8, size: .13, col: ['#ff5436', '#ffd257', '#ffffff'], g: -3 }); tsGoal = .5;
+      tw(end - hit, k => overPose(hit + k * (end - hit)));
+      let gone = false; const chase = chaseCam(V(0, 0, 0), .66);
+      await flight(bez(meet, V(-.9, 2.6, -3.5), V(-2.2, 2.7, -8), V(-2.95, 1.95, NZ + .85)), .74, { spin: 30, chase: (p, k) => {
+        if (k < .13) { side(hit + k * .74); return; } // stay to see the ball leave the boot, then go with it
+        if (!gone) { gone = true; tsGoal = .85; dive(-1, 1.0, .62, 1); }
+        const near = 1 - ease.io(clamp((k - .13) / .5)); chase(p); cam.p.x += .3 + near * .45; cam.p.y = Math.max(.35, p.y + .22 + near * .5); cam.p.z = p.z + 2.3; warp(.55); shake = Math.max(shake, .03); if (k > .84) tsGoal = .2;
+      }, fx: p => { emit(5, p, { sp: .8, life: .45, size: .15, col: ['#ff5436', '#ff8a3c', '#ffb040'], g: 1.5, spread: .16 }); blast.position.copy(p); } });
       warp(0); cut(V(-1.2, .8, -15.2), V(-2.4, 1.6, -10), 50); goalMoment(ball.position, 5); on('fireworks'); await tw(.16); tsGoal = 1; fireworks(7); fireball.material.opacity = 0; ball.material.emissiveIntensity = .3; tw(.5, k => { blast.intensity = 14 * (1 - k); });
-      hero.root.rotation.set(0, -.4, 0); hero.body.rotation.set(0, 0, 0);
     },
     async save() { // straight at him
       cut(V(-1.2, .6, 3.4), V(.3, 1, -9), 40); await runUp(.6); strike(1); follow();
@@ -501,7 +529,7 @@ export function createStage(canvas, { calm = false, on = () => {} } = {}) {
     async shoot(kind, { quick = false } = {}) {
       mode = 'shot'; cam.fn = null; rush = false; tsGoal = 1; L.dim.value = 0; let r = kind; if (kind === lastR && kind < 3) r = kind; lastR = kind;
       await F[r](); tsGoal = 1; warp(0); L.mono.value = 0;
-      if (typeof kind === 'number') { await tw(quick ? .25 : .55); if (!quick) { celebCam(); celebrate(1.7); await tw(1.1); } }
+      if (typeof kind === 'number') { await tw(quick ? .25 : .55); if (!quick) { if (kind === 5) hero.root.rotation.set(0, -.4, 0); celebCam(); celebrate(1.7); await tw(1.1); } }
       rush = false;
     },
     debug: { cam, cut, get level() { return level; }, renderer, get T() { return T; } },

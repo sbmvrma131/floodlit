@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Floodlit football quiz</title>
+<title>Seven Shots football quiz</title>
 <meta name="description" content="A free nightly football quiz in a 3D stadium. The rarer your answer, the better the goal.">
-<meta property="og:title" content="Floodlit football quiz">
+<meta property="og:title" content="Seven Shots football quiz">
 <meta property="og:description" content="Seven football questions a night. The rarer your answer, the better the goal.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;800&family=Saira:wght@400;500;600&display=swap">
@@ -32,7 +32,7 @@ button:hover{background:var(--lamp)}button:active{transform:scale(.97)}button:di
 <style>
 #home{display:flex;flex-direction:column;justify-content:flex-end;padding:max(16px,4vh) max(16px,5vw);background:linear-gradient(90deg,rgba(7,20,26,.72),rgba(7,20,26,.28) 46%,transparent 64%)}
 #home .in{max-width:560px}
-h1{font:800 clamp(84px,15.5vw,190px)/.8 var(--big);letter-spacing:-.015em;margin-left:-.03em;white-space:nowrap}
+h1{font:800 clamp(84px,min(13vw,20vh),168px)/.8 var(--big);letter-spacing:-.015em;margin-left:-.03em;white-space:nowrap}
 h1 span{display:inline-block;animation:on .9s both;animation-delay:calc(var(--i)*.09s + .2s)}
 @keyframes on{0%,18%,34%{opacity:.12;text-shadow:none}10%,26%{opacity:.9}50%{opacity:1;text-shadow:0 0 50px rgba(255,224,138,.95)}100%{opacity:1;text-shadow:0 0 26px rgba(255,200,120,.28)}}
 #home .lead{font-size:clamp(17px,1.7vw,20px);line-height:1.42;margin:22px 0 20px;max-width:30em;text-wrap:pretty}
@@ -41,13 +41,13 @@ h1 span{display:inline-block;animation:on .9s both;animation-delay:calc(var(--i)
 #night,#streak{font-size:15px;color:#f5e6da}#streak{margin-top:16px;white-space:pre-wrap}#night{margin-bottom:12px}
 .corner{position:fixed;top:16px;right:max(16px,2vw);display:flex;gap:8px;z-index:3}
 .free{margin-top:4px;font-size:14px;color:#d9d3cc}
-@media(max-width:700px){#home{background:linear-gradient(transparent 26%,rgba(7,20,26,.85) 66%);padding-bottom:18px}#home .lead{margin:14px 0}#home .go{width:100%}#home .more button{flex:1 1 40%}h1{font-size:27vw}}
+@media(max-width:700px){#home{background:linear-gradient(transparent 26%,rgba(7,20,26,.85) 66%);padding-bottom:18px}#home .lead{margin:14px 0}#home .go{width:100%}#home .more button{flex:1 1 40%}h1{font-size:min(27vw,15vh)}}
 </style>
 <main id="home" class="screen">
   <div class="corner"><claude-share hidden><button class="dark" type="button">Share</button></claude-share><button class="mute dark" type="button"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div>
   <div class="in">
     <p id="night"></p>
-    <h1 aria-label="Floodlit"><span style="--i:0">F</span><span style="--i:3">l</span><span style="--i:1">o</span><span style="--i:5">o</span><span style="--i:2">d</span><span style="--i:6">l</span><span style="--i:4">i</span><span style="--i:7">t</span></h1>
+    <h1 aria-label="Seven Shots"><span style="--i:0">S</span><span style="--i:3">e</span><span style="--i:1">v</span><span style="--i:5">e</span><span style="--i:2">n</span><br><span style="--i:6">S</span><span style="--i:4">h</span><span style="--i:7">o</span><span style="--i:1">t</span><span style="--i:3">s</span></h1>
     <p class="lead">Seven football questions a night. Say what everyone says and you roll it in. Say what nobody says and you score with an overhead kick.</p>
     <div class="levels" role="radiogroup" aria-label="Difficulty"></div><p class="lvw"></p>
     <button id="play" class="go" type="button">Play tonight's seven</button>
@@ -129,6 +129,6 @@ dialog{border:0;border-radius:8px;background:#fff;color:var(--ink);width:min(600
 <dialog id="how"><h2 tabindex="-1" autofocus style="outline:0">How it works</h2><p>Every question has many right answers, or a player to work out. The rarer or quicker your answer, the better the goal.</p>
 <ol class="ladder"><li style="--w:20%"><span>Rolled in</span><span>20</span></li><li style="--w:40%"><span>Side-foot</span><span>40</span></li><li style="--w:60%"><span>Curler</span><span>60</span></li><li style="--w:80%;--c:#ff8a72"><span>Knuckleball</span><span>80</span></li><li style="--w:100%;--c:#ff8a72"><span>Overhead kick</span><span>100</span></li></ol>
 <p><strong>Easy</strong> gives you options to choose from. <strong>Medium</strong> has you type, with more time and hints, but once you take a hint a side-foot is the best you can score. <strong>Hard</strong> is 25 seconds and no help. If tonight's quiz is too much, leave, pick an easier level and carry on from the same shot.</p><p>When you are typing, a wrong answer costs you nothing but time, but when there are options you get one guess. Small typos are fine, and a surname is enough.</p><p>Once a night you can call your shot before you answer. A knuckleball or an overhead kick then counts double. Anything more common is saved.</p><p>A new quiz arrives at midnight, India time. How rare an answer is comes from our estimate, not from a count of what players typed.</p><button id="howx" type="button">Got it</button></dialog>
-<script type="module" src="./app.js?v=3"></script>
+<script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
