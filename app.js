@@ -85,6 +85,7 @@ const booted = (async () => {
     c.classList.add('on');
   } catch (e) { console.error('3D is off:', e); document.body.classList.add('flat'); }
 })();
+booted.then(() => $('#load').classList.add('off'));
 
 /* ---------- your player ---------- */
 const look = () => ({ ...DEFAULT_LOOK, ...(save.look || {}) });
